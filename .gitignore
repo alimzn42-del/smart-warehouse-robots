@@ -1,0 +1,19 @@
+# ROS 2 / colcon
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/
+
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+.ipynb_checkpoints/
+
+# Virtual environments and secrets
+.venv/
+venv/
+.env
+
+# Generated AI outputs (keep only the folder itself)
+ai/outputs/*
+!ai/outputs/.gitkeep
