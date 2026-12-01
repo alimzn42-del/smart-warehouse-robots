@@ -85,23 +85,15 @@ which python3
 
 It must print `/usr/bin/python3`. If it does not, deactivate the environment, delete `build/`, `install/`, and `log/` in `ros2_ws`, and build again.
 
-If it prints `/usr/bin/python3` but the build still fails, or no environment is active, CMake may have found another installed Python (e.g. one installed by uv in `~/.local/bin`). Fix it in one of these ways:
+If it prints `/usr/bin/python3` but the build still fails, or no environment is active, CMake may have found another installed Python (e.g. one installed by uv in `~/.local/bin`). Pass the system Python each time you build:
 
-- Create `~/.colcon/defaults.yaml` with the content below. If the file already exists, merge this in. This file is global: it applies to every colcon workspace on your machine, not only this repo.
+```bash
+colcon build --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3
+```
 
-  ```yaml
-  build:
-    cmake-args:
-      - -DPython3_EXECUTABLE=/usr/bin/python3
-  ```
+This only affects this build command, not other colcon workspaces on your machine.
 
-- Or pass the option each time you build:
-
-  ```bash
-  colcon build --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3
-  ```
-
-If it still fails, delete `build/`, `install/`, and `log/` in `ros2_ws` and build again.
+If it still fails, delete `build/`, `install/`, and `log/` in `ros2_ws` and run the same command again.
 
 ## Running
 
