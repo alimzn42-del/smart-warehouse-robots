@@ -1,22 +1,27 @@
 # Data Contract — Smart Warehouse Robots
-Version: 0.2 (for review) | Date: 2026-12-01 | Owner: Baraa (B3) | Reviewers: Mohammed (M5), Ahmad (A3)
+Version: 0.3 (for review) | Date: 2026-12-01 | Owner: Baraa (B3) | Reviewers: Mohammed (M5), Ahmad (A3)
 
-## What changed in 0.2 (answers to M5 review)
-- Visibility rule added (section 3): the policy sees events that already happened,
-  including customers already waiting; never future events; never `periods`.
-- Validity rules (section 9) now cover every checkable rule in sections 2-6.
-- Scenario: `box_capacity`, `periods` (list with start times) and `generator`
-  (name, version, settings) added.
-- Equal times: the order in the event list decides.
-- Rejected containers are replaced by the line: orders are never short,
-  every order has at least one box.
-- One `customer_arrived` per order; a customer collecting two orders gives two events.
-- A box may go straight from the pickup point to the door when its customer is waiting.
-- Training passes scenarios in memory; evaluation and tests use saved files.
-- Order preparation time defined for B13.
-- B8 stub listed as a temporary producer.
-- Complete example scenario added (section 10).
-- Line-link claim limited to what the contract supports now.
+## What changed in 0.3 (answers to the second M5 review)
+- Box routing is a fixed rule, not a policy choice (section 8.1). The policy still decides
+  only the robot and the storage slot (D3).
+- Direct delivery to a waiting customer is kept: agreed by the team on 2026-12-01.
+  It is a scope change and must be added to MASTER.md through phase review (proposed D17).
+- No boxes are brought to the door before the customer arrives (section 8.1).
+- Handover is defined: all three conditions must hold (section 8.2). Times cannot be negative.
+- Event timing: an event is never revealed before its `time_s`; steps round up; all events
+  with the same time are processed before the next decision (section 3).
+- The policy may not use `seed` or `generator`; it may use `box_capacity`; the list covers
+  contract data only, not warehouse state (section 3).
+- Types of all top-level and `generator` fields are given and checked (sections 4 and 9).
+- `total_boxes` and `containers_filled` are kept on purpose, as a check (section 6.3).
+- "Not optimised alone" removed from the metrics.
+
+## What changed in 0.2 (answers to the first M5 review)
+- Visibility rule added; complete validity rules; `box_capacity`, `periods` and `generator`
+  added; equal times follow list order; rejected containers are replaced; one
+  `customer_arrived` per order; scenarios in memory for training and as files for evaluation;
+  order preparation time defined; B8 stub listed as producer; complete example added;
+  line-link claim limited to what the contract supports.
 
 ## 1. Purpose
 Defines the data that enters the warehouse from outside:
@@ -41,6 +46,7 @@ A live link is out of scope (D10: optional at the end; D15: scope frozen).
 - IDs: positive integers, unique within one scenario, never changed.
 - Real values only: no scaled integers (no `x100`, no `0.1 g` units).
 - Each fact lives in one place; other records point to it by ID.
+  Exception: `total_boxes` and `containers_filled` (section 6.3), kept on purpose as a check.
 - Event order: the order in the `events` list is the true order.
   If two events have the same `time_s`, the earlier one in the list happened first.
   Consumers must keep this order. "Before" and "after" in this contract mean
@@ -50,23 +56,35 @@ A live link is out of scope (D10: optional at the end; D15: scope frozen).
 - A consumer that does not support `contract_version` must stop with a clear error.
 
 ## 3. Visibility rule (what the policy may use)
-At any moment, the decision policy (RL or baseline) may use:
-- every event that already happened (earlier in the list), including a customer
-  who already arrived and is waiting at the door;
-- the fields of those events, e.g. `pickup_time_s` of placed orders.
+This section is about data in this contract only. The policy still uses the warehouse
+state (robots, battery, shelf slots, boxes in the warehouse), as in D5.
 
-It may never use:
-- events that have not happened yet (e.g. when a customer will really arrive);
-- `periods` (the policy must sense load from what it sees, as on a real line).
+### 3.1 When an event happens
+- An event is never revealed before its `time_s`.
+- A consumer that works in steps reveals an event at the first step whose time is
+  `>= time_s` (round up, never down).
+- All events with the same reveal time are processed in list order before the next
+  decision. The policy never decides between two events that have the same time.
+- This rule is the same in the grid env and in the ROS brain.
 
-This rule is the same in the grid env and in the ROS brain.
+### 3.2 What the policy may use
+- every event already revealed, including a customer who already arrived and is waiting;
+- the fields of those events, e.g. `pickup_time_s` of placed orders;
+- `box_capacity`.
+
+### 3.3 What the policy may never use
+- events not yet revealed (e.g. when a customer will really arrive);
+- `periods` (the policy must sense load from what it sees, as on a real line);
+- `seed` and `generator` (with them, future events can be recreated).
+
+The same rules apply to the RL policy and to the baseline.
 
 ## 4. Scenario
 A scenario has this structure:
 
 ```json
 {
-  "contract_version": "0.2",
+  "contract_version": "0.3",
   "generator": { "name": "order_generator", "version": "0.1", "settings": {} },
   "seed": 42,
   "box_capacity": 6,
@@ -79,12 +97,24 @@ A scenario has this structure:
 }
 ```
 
-- `generator`: name, version and all settings used. With the same generator version,
-  settings and seed, the generator must produce the same scenario.
+| Field                | Type   | Values                                             |
+|----------------------|--------|----------------------------------------------------|
+| `contract_version`   | string | a version the consumer supports                    |
+| `generator.name`     | string | not empty                                          |
+| `generator.version`  | string | not empty                                          |
+| `generator.settings` | object | all settings used (may be empty for hand-made files) |
+| `seed`               | int    | >= 0                                               |
+| `box_capacity`       | int    | >= 1                                               |
+| `periods`            | list   | see below                                          |
+| `customers`          | list   | section 5                                          |
+| `events`             | list   | section 6                                          |
+
+- With the same generator version, settings and seed, the generator must produce
+  the same scenario.
 - `box_capacity`: containers per box (size of the line's output tray). All code reads
   it from here; nobody writes 6 in code.
 - `periods`: calm and peak periods of the run, in time order. A run with one period
-  has one entry.
+  has one entry. Each entry: `name` (`calm` or `peak`), `start_time_s` (float).
 - How a scenario is passed:
   - Training: the generator passes it in memory (same structure), no file needed.
   - Evaluation and tests: saved as `scenario_<name>_seed<N>.json`, so the RL policy
@@ -143,6 +173,9 @@ The line finished the order; no more boxes will come for it.
 | `total_boxes`       | int  | = number of its `box_arrived` events             |
 | `containers_filled` | int  | = sum of `containers` over its boxes             |
 
+Both values can be calculated from the order and `box_capacity`. They are repeated on
+purpose, as a check that the line produced what was ordered (rules 21 and 22).
+
 ### 6.4 `customer_arrived`
 The customer is at the delivery door asking for an order.
 
@@ -164,61 +197,89 @@ The customer is at the delivery door asking for an order.
 - Box size = the line's output tray. The tray is marked "deferred" on the real line;
   the simulation assumes it exists.
 
-## 8. Warehouse behaviour this contract allows
-- A box is normally stored on a shelf. If its customer is already waiting and the order
-  is ready to hand over, the box may go straight from the pickup point to the door.
-  It still counts as entering and leaving the warehouse in the metrics log (B13).
-- An order is handed over when all `total_boxes` boxes of it are at the door.
-- Metrics (B13), same definitions for the RL policy and the baseline:
-  - order preparation time = delivered time − max(`customer_arrived` time, `order_completed` time);
-  - customer waiting time = delivered time − `customer_arrived` time (reported, not optimised alone).
+## 8. Warehouse behaviour this contract assumes
+These rules are fixed. They are the same for the RL policy and the baseline, and the same
+in the grid env and the ROS brain. The policy decides only the robot and the storage slot (D3).
+
+### 8.1 Box routing
+When a box is revealed at the pickup point:
+- If the `customer_arrived` of its order is already revealed (the customer is waiting),
+  the box goes straight to the door. The policy chooses only the robot.
+- Otherwise, the box is stored on a shelf. The policy chooses the robot and the slot.
+
+Retrieval of stored boxes starts only after the `customer_arrived` of their order is revealed.
+No box is brought to the door before its customer arrives.
+
+Scope note: direct delivery to a waiting customer was agreed by the team on 2026-12-01.
+It changes the frozen scope (D15) and must be added to MASTER.md through phase review
+(proposed D17) before this contract is merged.
+
+### 8.2 Handover
+An order is handed over at the first moment when all three are true:
+1. its `customer_arrived` is revealed;
+2. its `order_completed` is revealed;
+3. all `total_boxes` of its boxes are at the door.
+
+Delivered time = that moment. It is never earlier than `customer_arrived` or `order_completed`.
+
+### 8.3 Metrics (B13)
+- Order preparation time = delivered time − max(`customer_arrived` time, `order_completed` time).
+  This is the time the warehouse is responsible for. It is never negative.
+- Customer waiting time = delivered time − `customer_arrived` time. Reported only.
+  It is never negative.
 
 ## 9. Validity rules (checked by the generator's validator, A4; the B8 stub must pass them too)
 Scenario
-1. `contract_version` is supported.
-2. `box_capacity` is an int >= 1.
-3. `periods` is not empty; the first `start_time_s` is 0; start times strictly increase;
-   each `name` is `calm` or `peak`.
-4. All numbers are finite.
+1. All top-level fields exist: `contract_version`, `generator`, `seed`, `box_capacity`,
+   `periods`, `customers`, `events`.
+2. `contract_version` is a string, and the consumer supports it.
+3. `generator` is an object with `name` (non-empty string), `version` (non-empty string)
+   and `settings` (object).
+4. `seed` is an int >= 0.
+5. `box_capacity` is an int >= 1.
+6. `periods` is a non-empty list; each entry has `name` (`calm` or `peak`) and
+   `start_time_s` (float); the first `start_time_s` is 0; start times strictly increase.
+7. `customers` and `events` are lists.
+8. All numbers are finite.
 
 Customers
-5. `customer_id` is an int > 0 and unique; `name` is a non-empty string.
+9. `customer_id` is an int > 0 and unique; `name` is a non-empty string.
 
 Events (all)
-6. `time_s >= 0` and non-decreasing along the list.
-7. `type` is one of the four types; `data` has exactly its fields, with the right types.
+10. `time_s >= 0` and non-decreasing along the list.
+11. `type` is one of the four types; `data` has exactly its fields, with the right types.
 
 `order_placed`
-8. `order_id` is an int > 0, unique, and increasing along the list.
-9. `customer_id` exists in `customers`.
-10. `color_lab` has 3 numbers; L in 0..100; a and b in -128..127.
-11. `containers_requested` is an int >= 1.
-12. `pickup_time_s > time_s`.
+12. `order_id` is an int > 0, unique, and increasing along the list.
+13. `customer_id` exists in `customers`.
+14. `color_lab` has 3 numbers; L in 0..100; a and b in -128..127.
+15. `containers_requested` is an int >= 1.
+16. `pickup_time_s > time_s`.
 
 `box_arrived`
-13. Its `order_placed` is earlier in the list.
-14. `box_index` starts at 1 for each order and increases by 1, no gaps, no repeats.
-15. `containers` is in 1..`box_capacity`.
-16. Every box is full (`box_capacity`) except possibly the last box of its order.
-17. No `box_arrived` after the `order_completed` of the same order.
+17. Its `order_placed` is earlier in the list.
+18. `box_index` starts at 1 for each order and increases by 1, no gaps, no repeats.
+19. `containers` is in 1..`box_capacity`.
+20. Every box is full (`box_capacity`) except possibly the last box of its order.
 
 `order_completed`
-18. Exactly one per order, after its last `box_arrived`.
-19. `total_boxes` = number of its `box_arrived` events = `ceil(containers_requested / box_capacity)`.
-20. `containers_filled` = sum of `containers` of its boxes = `containers_requested`.
+21. Exactly one per order, after its last `box_arrived`; no `box_arrived` of that order after it.
+    `total_boxes` = number of its `box_arrived` events = `ceil(containers_requested / box_capacity)`.
+22. `containers_filled` = sum of `containers` of its boxes = `containers_requested`.
 
 `customer_arrived`
-21. Exactly one per order, after its `order_placed`.
+23. Exactly one per order, after its `order_placed`.
 
 End of scenario
-22. Every placed order has its `order_completed` and its `customer_arrived`.
+24. Every placed order has its `order_completed` and its `customer_arrived`.
 
 ## 10. Example scenario (valid; use it as a test for A4 and the B8 stub)
-One customer, one order of 8 containers, so 2 boxes (6 + 2). The customer comes 100 s late.
+One customer, one order of 8 containers, so 2 boxes (6 + 2). The customer comes 100 s late,
+so both boxes are stored first and retrieved after he arrives.
 
 ```json
 {
-  "contract_version": "0.2",
+  "contract_version": "0.3",
   "generator": { "name": "example", "version": "0.1", "settings": {} },
   "seed": 0,
   "box_capacity": 6,
@@ -252,4 +313,5 @@ One customer, one order of 8 containers, so 2 boxes (6 + 2). The customer comes 
 | `box_capacity`                                  | output tray size                        |
 | all times                                       | Pi clock (RTC) minus run start          |
 
-D10 (match with the communication map) is checked separately by Mohammed.
+D10 (match with the communication map, including the rejected-container answer in
+section 7) is checked separately by Mohammed.
