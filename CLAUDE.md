@@ -48,13 +48,14 @@ never duplicate their values as constants.
 
 ## Repo rules
 - Every task has an ID (M5, B3, A4). One branch + one PR per task.
-- Branch name contains the task ID.
-- Each PR is reviewed by its named reviewer. Mohammed merges into main.
+- Branch name starts with the task ID in capitals (B5-..., M6-...).
+- Each PR is reviewed by its named reviewer. Mohammed merges every
+  approved PR into main. If it is not merged within 48 h, Baraa
+  merges it.
 - Personal learning scripts stay outside the repo.
 - No secrets, no large binaries, no build/log/install folders committed.
 
 ## How to review a PR
-You will be given: the task ID, its "Depends on", and its "Done when" items.
 - The task list lives in docs/MASTER.md (a copy; the claude.ai
   Project holds the original and it is replaced after each phase
   review). Find the task row by its ID and use its "Depends on"
@@ -62,8 +63,8 @@ You will be given: the task ID, its "Depends on", and its "Done when" items.
 
 1. Check out the PR branch locally; do not push to it, do not merge,
    do not approve. Only write review notes.
-2. Check each "Done when" item one by one: PASS / FAIL, with evidence
-   (command run + output, or file:line).
+2. Check each "Done when" item one by one: PASS / FAIL /
+   NOT VERIFIABLE, with evidence (command run + output, or file:line).
 3. Run the code when the task produces runnable code. Report the exact
    commands used.
 4. Check consistency with the decisions D1-D15 and the shared contracts.
