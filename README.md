@@ -69,7 +69,31 @@ colcon build
 source install/setup.bash
 ```
 
-If the build fails with `No module named 'catkin_pkg'`, CMake found a different Python (e.g. one installed by uv). Delete `build/`, `install/`, and `log/` in `ros2_ws`, then run `colcon build --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3`.
+## Troubleshooting
+
+### `No module named 'catkin_pkg'`
+
+If the build fails with this error, CMake picked a non-system Python. The most common cause is an active venv, conda, or uv environment in the same terminal.
+
+**Rule:** never build `ros2_ws` with the AI Python environment active.
+
+First, check which Python the terminal uses:
+
+```bash
+which python3
+```
+
+It must print `/usr/bin/python3`. If it does not and an environment is active, deactivate it, delete `build/`, `install/`, and `log/` in `ros2_ws`, and build again.
+
+If no environment is active and the build still fails, even if `which python3` prints `/usr/bin/python3`, CMake may have found another installed Python (e.g. one installed by uv in `~/.local/bin`). Pass the system Python each time you build:
+
+```bash
+colcon build --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3
+```
+
+This only affects this workspace (the setting is saved in its `build/` folder), not other colcon workspaces on your machine. If you delete `build/`, you need the option again.
+
+If it still fails, delete `build/`, `install/`, and `log/` in `ros2_ws` and run the same command again.
 
 ## Running
 
