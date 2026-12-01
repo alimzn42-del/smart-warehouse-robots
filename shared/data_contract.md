@@ -1,11 +1,19 @@
 # Data Contract — Smart Warehouse Robots
-Version: 0.3 (for review) | Date: 2026-12-01 | Owner: Baraa (B3) | Reviewers: Mohammed (M5), Ahmad (A3)
+Version: 0.4 (for review) | Date: 2026-12-01 | Owner: Baraa (B3) | Reviewers: Mohammed (M5), Ahmad (A3)
+
+## What changed in 0.4 (answers to the third M5 review)
+- D17 (direct delivery) agreed by all three members and added to MASTER.md v1.1
+  in a separate PR; the scope note now points to it (section 8.1).
+- The route of a box is chosen once, from the order of events in the list, and never changes.
+  The grid env and the ROS brain always choose the same route; example added (section 8.1).
+- Metrics use the `time_s` of events, not the time they are revealed (section 8.3).
+- Number fields accept whole numbers (e.g. `100`), never `true` or `false` (section 2, rule 8).
 
 ## What changed in 0.3 (answers to the second M5 review)
 - Box routing is a fixed rule, not a policy choice (section 8.1). The policy still decides
   only the robot and the storage slot (D3).
 - Direct delivery to a waiting customer is kept: agreed by the team on 2026-12-01.
-  It is a scope change and must be added to MASTER.md through phase review (proposed D17).
+  It is a scope change; it is now D17 in MASTER.md v1.1 (see 0.4).
 - No boxes are brought to the door before the customer arrives (section 8.1).
 - Handover is defined: all three conditions must hold (section 8.2). Times cannot be negative.
 - Event timing: an event is never revealed before its `time_s`; steps round up; all events
@@ -43,6 +51,8 @@ A live link is out of scope (D10: optional at the end; D15: scope frozen).
 - Time: seconds since simulation start, float, `>= 0`. Time fields end with `_s`.
   Each consumer converts to its own unit internally (e.g. the env converts seconds to steps).
 - All numbers are finite (no NaN, no Infinity).
+- Float fields also accept whole numbers (`100` is the same as `100.0`).
+  `true` and `false` are never accepted as numbers.
 - IDs: positive integers, unique within one scenario, never changed.
 - Real values only: no scaled integers (no `x100`, no `0.1 g` units).
 - Each fact lives in one place; other records point to it by ID.
@@ -84,7 +94,7 @@ A scenario has this structure:
 
 ```json
 {
-  "contract_version": "0.3",
+  "contract_version": "0.4",
   "generator": { "name": "order_generator", "version": "0.1", "settings": {} },
   "seed": 42,
   "box_capacity": 6,
@@ -207,12 +217,26 @@ When a box is revealed at the pickup point:
   the box goes straight to the door. The policy chooses only the robot.
 - Otherwise, the box is stored on a shelf. The policy chooses the robot and the slot.
 
+When the route is chosen:
+- once, when the `box_arrived` event is processed;
+- "already revealed" means: the `customer_arrived` of the same order is earlier in the
+  event list than this `box_arrived`. If both have the same `time_s`, the list order decides;
+- the route never changes later: not while the box waits at the pickup point, and not
+  while it is carried. A box routed to a shelf is stored, then retrieved as usual.
+
+Because the route depends only on the order of events in the list (not on steps or on
+when a decision is made), the grid env and the ROS brain always choose the same route.
+
+Example: a box arrives at 101 s and its customer at 104 s. The grid env uses 5 s steps,
+so it reveals both events at 105 s; ROS reveals them at 101 s and 104 s.
+`box_arrived` is earlier in the list, so both choose the shelf.
+
 Retrieval of stored boxes starts only after the `customer_arrived` of their order is revealed.
 No box is brought to the door before its customer arrives.
 
-Scope note: direct delivery to a waiting customer was agreed by the team on 2026-12-01.
-It changes the frozen scope (D15) and must be added to MASTER.md through phase review
-(proposed D17) before this contract is merged.
+Scope note: direct delivery to a waiting customer is decision D17, agreed by all three
+members on 2026-12-01 and added to MASTER.md v1.1 (separate PR). This contract is
+merged after that PR.
 
 ### 8.2 Handover
 An order is handed over at the first moment when all three are true:
@@ -223,6 +247,9 @@ An order is handed over at the first moment when all three are true:
 Delivered time = that moment. It is never earlier than `customer_arrived` or `order_completed`.
 
 ### 8.3 Metrics (B13)
+Event times in the metrics are the `time_s` of the events, not the time they are revealed.
+Results are still never negative, because no event is revealed before its `time_s`.
+
 - Order preparation time = delivered time − max(`customer_arrived` time, `order_completed` time).
   This is the time the warehouse is responsible for. It is never negative.
 - Customer waiting time = delivered time − `customer_arrived` time. Reported only.
@@ -240,7 +267,8 @@ Scenario
 6. `periods` is a non-empty list; each entry has `name` (`calm` or `peak`) and
    `start_time_s` (float); the first `start_time_s` is 0; start times strictly increase.
 7. `customers` and `events` are lists.
-8. All numbers are finite.
+8. All numbers are finite. Float fields accept int values; `true` and `false` are rejected
+   for every number field.
 
 Customers
 9. `customer_id` is an int > 0 and unique; `name` is a non-empty string.
@@ -279,7 +307,7 @@ so both boxes are stored first and retrieved after he arrives.
 
 ```json
 {
-  "contract_version": "0.3",
+  "contract_version": "0.4",
   "generator": { "name": "example", "version": "0.1", "settings": {} },
   "seed": 0,
   "box_capacity": 6,
