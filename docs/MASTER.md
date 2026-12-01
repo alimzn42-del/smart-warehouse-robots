@@ -1,5 +1,5 @@
 # Smart Warehouse Robots (ROS 2 + Neural Networks) - MASTER
-Version: v1 | Date: 2026-11-29
+Version: v1.1 | Date: 2026-12-01 (v1.1: D17 added, agreed by all three members)
 
 ## Goal
 University project merging two courses (ROS 2, Neural Networks lab). A simulated warehouse with 3 robots: products arrive at the end of a production line, robots store them on shelves, and later retrieve a customer's order to the delivery door. A central brain decides (1) which robot takes each task and (2) which shelf slot each product goes to. These two decisions are learned with Deep RL (DQN with a CNN Q-network) in a simplified grid environment, then plugged into the ROS system. Robots have batteries and must charge. Simulation only; no hardware delivery.
@@ -147,6 +147,7 @@ Gaps for later phases (flag again when the task starts):
 - D14: Do not press `Startup` in this launch setup; wait for `Navigation: active`. Never reset Gazebo while navigation runs.
 - D15: Scope frozen until the project is finished.
 - D16: M+B pair with swapping lead/assistant; A has non-blocking slices with stubs and backups; task IDs; 48 h status rule.
+- D17: Direct delivery to a waiting customer (2026-12-01, agreed by M, B and A). When a box's `box_arrived` event is processed and its customer's `customer_arrived` is earlier in the event list, the box goes straight to the door; otherwise it is stored on a shelf. Fixed rule, not a policy choice: RL still decides only robot and slot (D3). The route never changes later. No box goes to the door before its customer arrives. Same rule for RL and baseline, grid env and ROS brain. Affects B8/M13 (env), B13 (metrics), M17 (central brain). Details: `shared/data_contract.md`, section 8.
 
 ## Completed phases
 - Old plan 1-2: environment set up (WSL2, ROS 2 Jazzy, Gazebo Harmonic, Nav2, TB4 sim) on Mohammed's machine; one robot navigated to a goal (2026-11-08). Concepts Gazebo, RViz, TF solid for Mohammed.

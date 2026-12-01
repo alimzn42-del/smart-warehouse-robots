@@ -38,6 +38,11 @@ Simulation only. Deadline: 2026-12-23.
 - D14: Launch setup: do not press Startup; wait for "Navigation: active".
   Never reset Gazebo while navigation runs.
 - D15: Scope is frozen. Flag any code that adds features outside the plan.
+- D17: Direct delivery to a waiting customer. A box goes straight to the
+  door only if its order's customer_arrived is earlier in the event list
+  than its box_arrived; otherwise it is stored. Fixed rule, not an RL
+  choice (RL still decides only robot and slot). Same for RL and baseline,
+  grid env and ROS. Details: shared/data_contract.md, section 8.
 
 ## Shared contracts (single source of truth)
 - Layout: layout_spec.yaml (not created yet (task M3))
@@ -67,7 +72,7 @@ never duplicate their values as constants.
    NOT VERIFIABLE, with evidence (command run + output, or file:line).
 3. Run the code when the task produces runnable code. Report the exact
    commands used.
-4. Check consistency with the decisions D1-D15 and the shared contracts.
+4. Check consistency with the decisions D1-D15 and D17 and the shared contracts.
 5. Read the code: correctness, edge cases, naming, structure, comments,
    reproducibility (seeds, config files, no hard-coded paths).
 6. Output format:
@@ -96,7 +101,7 @@ Run this whenever the author asks to push, open a PR, or says
    are listed for the author, not marked PASS.
 3. Run everything that can be run (scripts, tests, sanity checks).
    Keep the exact commands and a short summary of the output.
-4. Check against decisions D1-D15 and the shared contracts. No value
+4. Check against decisions D1-D15 and D17 and the shared contracts. No value
    from a shared file may be copied into code as a constant.
 5. Apply the same checks a reviewer would: correctness, edge cases,
    types and ranges, naming, structure, comments, reproducibility
