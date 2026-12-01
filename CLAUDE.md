@@ -83,3 +83,41 @@ You will be given: the task ID, its "Depends on", and its "Done when" items.
 9. After posting, give the reviewer a short summary: PR number, task ID,
    review type, number of problems per severity, and the PR link.
 Be strict. No praise padding. Wrong is wrong.
+
+## Self-review before push or PR (for the author's own work)
+Run this whenever the author asks to push, open a PR, or says
+"self-review". Do not skip it.
+
+1. Find the task ID from the branch name and read its row in
+   docs/MASTER.md ("Depends on", "Done when").
+2. Check every "Done when" item: PASS / FAIL / NOT VERIFIABLE, with
+   evidence. Items that need a person (e.g. "explained in own words")
+   are listed for the author, not marked PASS.
+3. Run everything that can be run (scripts, tests, sanity checks).
+   Keep the exact commands and a short summary of the output.
+4. Check against decisions D1-D15 and the shared contracts. No value
+   from a shared file may be copied into code as a constant.
+5. Apply the same checks a reviewer would: correctness, edge cases,
+   types and ranges, naming, structure, comments, reproducibility
+   (seeds, config files, no hard-coded paths).
+6. Check these problems, which were found in earlier reviews:
+   - Two places in a file that contradict each other.
+   - Rules written in the text but not enforced by validation.
+   - Numbers in docs with no way to reproduce them (say how they were
+     computed: settings, seed, number of runs).
+   - Terms or symbols used without a definition.
+   - No complete, valid example.
+7. Repo hygiene:
+   - Branch name starts with the task ID in capitals (B5-..., M6-...).
+   - Commit messages start with the task ID.
+   - git config user.email matches the author's GitHub email.
+   - One task per PR. No secrets, large binaries, build/log/install
+     folders, or personal learning scripts.
+8. Report problems to the author with severity
+   (BLOCKER / SHOULD FIX / NIT) and a short explanation of why each one
+   matters. Fix only after the author agrees, and explain each fix.
+9. Open the PR only when no BLOCKER or SHOULD FIX remains, or list the
+   remaining ones with a reason in the PR description.
+10. PR description must contain: task ID, what it adds, the "Done when"
+    checklist with evidence, decisions taken, open questions, and how
+    to run it.
