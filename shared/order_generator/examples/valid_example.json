@@ -1,0 +1,21 @@
+{
+  "contract_version": "0.4",
+  "generator": { "name": "example", "version": "0.1", "settings": {} },
+  "seed": 0,
+  "box_capacity": 6,
+  "periods": [ { "name": "calm", "start_time_s": 0.0 } ],
+  "customers": [ { "customer_id": 1042, "name": "Abu Ahmad" } ],
+  "events": [
+    { "time_s": 0.0, "type": "order_placed",
+      "data": { "order_id": 17, "customer_id": 1042, "color_lab": [52.34, -10.5, -35.2],
+                "containers_requested": 8, "pickup_time_s": 3600.0 } },
+    { "time_s": 100.0, "type": "box_arrived",
+      "data": { "order_id": 17, "box_index": 1, "containers": 6 } },
+    { "time_s": 160.0, "type": "box_arrived",
+      "data": { "order_id": 17, "box_index": 2, "containers": 2 } },
+    { "time_s": 160.0, "type": "order_completed",
+      "data": { "order_id": 17, "total_boxes": 2, "containers_filled": 8 } },
+    { "time_s": 3700.0, "type": "customer_arrived",
+      "data": { "order_id": 17 } }
+  ]
+}
