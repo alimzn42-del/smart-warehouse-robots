@@ -10,16 +10,17 @@ import copy
 import json
 import os
 import random
-import sys
 
 try:
+    from .rules import CONTRACT_VERSION
     from .validator import validate
 except ImportError:
+    from rules import CONTRACT_VERSION
     from validator import validate
 
 GENERATOR_NAME = "order_generator"
 GENERATOR_VERSION = "0.1"
-CONTRACT_VERSION = "0.4"
+
 
 # Every number the team left open lives here. All of it is copied into generator.settings.
 DEFAULT_SETTINGS = {
@@ -40,18 +41,52 @@ DEFAULT_SETTINGS = {
 }
 
 # Order of events that share the same time (causal order).
+# Tie-break key: (time_s, rank, order_id, box_index).
+# customer_arrived uses box_index 0, so if a customer arrives at the same instant
+# as their own first box, the customer wins -> that box is delivered direct (D17).
 RANK_PLACED, RANK_BOX_OR_CUSTOMER, RANK_COMPLETED = 0, 1, 2
 
-
 def _check_settings(cfg):
-    if cfg["peak_start_time_s"] <= 0:
-        raise ValueError("peak_start_time_s must be > 0")
+    def _is_int(v):
+        return isinstance(v, int) and not isinstance(v, bool)
+    def _is_num(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+    # ---- type checks ----
+    for key in ("box_capacity", "n_customers", "min_containers",
+                "max_containers", "time_decimals"):
+        if not _is_int(cfg[key]):
+            raise ValueError(f"{key} must be an int, got {cfg[key]!r}")
+    for key in ("duration_s", "peak_start_time_s", "calm_orders_per_hour",
+                "peak_orders_per_hour", "early_customer_share", "pickup_error_s"):
+        if not _is_num(cfg[key]):
+            raise ValueError(f"{key} must be a number, got {cfg[key]!r}")
+    for key in ("first_box_delay_s", "box_gap_s", "late_wait_s"):
+        v = cfg[key]
+        if not isinstance(v, list) or len(v) != 2 or not all(_is_num(x) for x in v):
+            raise ValueError(f"{key} must be a list of two numbers, got {v!r}")
+
+    # ---- range checks ----
+    if cfg["box_capacity"] < 1:
+        raise ValueError("box_capacity must be >= 1")
+    if cfg["n_customers"] < 1:
+        raise ValueError("n_customers must be >= 1")
+    if cfg["time_decimals"] < 0:
+        raise ValueError("time_decimals must be >= 0")
+    if cfg["min_containers"] < 1 or cfg["max_containers"] < cfg["min_containers"]:
+        raise ValueError("container range must satisfy 1 <= min_containers <= max_containers")
+    if cfg["duration_s"] <= 0:
+        raise ValueError("duration_s must be > 0")
+    if not (0 < cfg["peak_start_time_s"] < cfg["duration_s"]):
+        raise ValueError("peak_start_time_s must satisfy 0 < peak_start_time_s < duration_s")
+    if cfg["calm_orders_per_hour"] <= 0:
+        raise ValueError("calm_orders_per_hour must be > 0")
+    if cfg["peak_orders_per_hour"] <= 0:
+        raise ValueError("peak_orders_per_hour must be > 0")
     if not 0 <= cfg["early_customer_share"] <= 1:
         raise ValueError("early_customer_share must be between 0 and 1")
-    if cfg["min_containers"] < 1 or cfg["max_containers"] < cfg["min_containers"]:
-        raise ValueError("container range is wrong")
-    if cfg["box_capacity"] < 1 or cfg["n_customers"] < 1:
-        raise ValueError("box_capacity and n_customers must be >= 1")
+    if cfg["pickup_error_s"] < 0:
+        raise ValueError("pickup_error_s must be >= 0")
     for key in ("first_box_delay_s", "box_gap_s", "late_wait_s"):
         low, high = cfg[key]
         if not 0 < low <= high:
@@ -117,9 +152,14 @@ def generate(seed, settings=None):
             arrival = box_times[0] + rng.uniform(*cfg["late_wait_s"])
         arrival = r(arrival)
 
-        # the customer said he would come around pickup_time_s (early or late vs the real arrival)
-        pickup = r(max(t0 + 1.0, arrival + rng.uniform(-cfg["pickup_error_s"],
-                                                        cfg["pickup_error_s"])))
+        # pickup_time_s: the customer's stated pickup time. Actual arrival differs by up to
+        # pickup_error_s in either direction, but the stated time must be strictly after t0.
+        # Instead of clamping (which spikes at t0+1 when the customer arrives early),
+        # clip only the early-side error so the whole range stays inside (t0, arrival+error].
+        err = cfg["pickup_error_s"]
+        floor = t0 + 1.0
+        err_lo = max(-err, floor - arrival)
+        pickup = r(arrival + rng.uniform(err_lo, err))
 
         rows.append((t0, RANK_PLACED, order_id, 0, "order_placed", {
             "order_id": order_id, "customer_id": customer_id, "color_lab": lab,
@@ -179,12 +219,3 @@ def summary(scenario):
     return orders, boxes, len(waiting)
 
 
-if __name__ == "__main__":
-    if len(sys.argv) < 3:
-        print("usage: python3 generator.py <seed> <output_folder> [name]")
-        sys.exit(1)
-    scn = generate(int(sys.argv[1]))
-    out = save_scenario(scn, sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "default")
-    n_orders, n_boxes, n_waiting = summary(scn)
-    print(f"saved {out}")
-    print(f"orders: {n_orders}, boxes: {n_boxes}, customers waiting before the first box: {n_waiting}")

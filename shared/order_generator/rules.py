@@ -5,8 +5,8 @@ Each takes the scenario (a dict) and returns a list of problems.
 An empty list means the rule holds.
 """
 import math
-
 SUPPORTED_VERSIONS = {"0.4"}
+CONTRACT_VERSION = "0.4"   # the version this code produces
 REQUIRED_FIELDS = ["contract_version", "generator", "seed", "box_capacity",
                    "periods", "customers", "events"]
 EVENT_FIELDS = {
@@ -226,7 +226,9 @@ def rule_10(s):
 
 
 def rule_11(s):
-    """type is one of the four types; data has exactly its fields."""
+    """type is one of the four types; data has exactly its fields.
+    Field *types* are checked by the per-field rules 12-23 (e.g. rule 12 for
+    order_id, rule 15 for containers_requested)."""
     out = []
     for i, ev in enumerate(_events(s)):
         if not isinstance(ev, dict) or set(ev) != {"time_s", "type", "data"}:

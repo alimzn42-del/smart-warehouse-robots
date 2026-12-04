@@ -57,15 +57,39 @@ def m21(s): s["events"][3]["data"]["total_boxes"] = 3
 def m22(s): s["events"][3]["data"]["containers_filled"] = 7
 def m23(s): s["events"].append(copy.deepcopy(s["events"][4]))
 def m24(s): del s["events"][4]
+def m06b(s):
+    # Rule 6 sub-check: start times must strictly increase.
+    # Some examples have only one period; add a second before breaking the ordering.
+    while len(s["periods"]) < 2:
+        s["periods"].append({"name": "peak", "start_time_s": 999.0})
+    s["periods"][1]["start_time_s"] = s["periods"][0]["start_time_s"]
+def m10b(s): s["events"][2]["time_s"] = s["events"][1]["time_s"] - 10
+def m18b(s): s["events"][2]["data"]["box_index"] = 1
+def m21b(s):
+    # Rule 21 sub-check: a box_arrived positioned after its order_completed.
+    # Read the real order_id from the example instead of hardcoding 1.
+    oid = next((ev["data"]["order_id"] for ev in s["events"]
+                if ev["type"] == "order_completed"), None)
+    if oid is None:
+        return
+    s["events"].append({
+        "time_s": s["events"][-1]["time_s"] + 1,
+        "type": "box_arrived",
+        "data": {"order_id": oid, "box_index": 3, "containers": 1},
+    })
+def m23b(s): s["events"].insert(0, {
+    "time_s": 0.0, "type": "customer_arrived", "data": {"order_id": 1},
+})    
 
 
 MUTATIONS = [(1, m01), (2, m02), (3, m03), (4, m04), (5, m05), (6, m06), (7, m07),
              (8, m08), (9, m09), (10, m10), (11, m11), (12, m12), (13, m13), (14, m14),
              (15, m15), (16, m16), (17, m17), (18, m18), (19, m19), (20, m20),
-             (21, m21), (22, m22), (23, m23), (24, m24)]
+             (21, m21), (22, m22), (23, m23), (24, m24),
+             (6, m06b), (10, m10b), (18, m18b), (21, m21b), (23, m23b)]
 
 
-def part1():
+def test_part1():
     print("--- Part 1: validator ---")
     base = load_scenario(EXAMPLE)
     problems = validate(base)
@@ -91,7 +115,7 @@ def part1():
 
 # ---------- Part 2: the generator ----------
 
-def part2():
+def test_part2():
     print("--- Part 2: generator ---")
 
     a, b = generate(42), generate(42)
@@ -148,9 +172,21 @@ def part2():
         check("saved file validates after loading", validate(load_scenario(path)) == [])
 
 
+def test_example_has_contract_shape():
+    """Guard: the example must keep the §10 structure (fields match contract)."""
+    import json
+    with open(EXAMPLE, encoding="utf-8") as f:
+        ex = json.load(f)
+    required = {"contract_version", "generator", "seed", "box_capacity",
+                "periods", "customers", "events"}
+    check("example has all top-level fields", required <= set(ex), sorted(required - set(ex)))
+    check("example validates", validate(ex) == [], validate(ex))
+
+
 if __name__ == "__main__":
-    part1()
-    part2()
+    test_part1()
+    test_part2()
+    test_example_has_contract_shape()
     failed = results.count(False)
     print(f"\n{len(results) - failed} of {len(results)} checks passed")
     sys.exit(1 if failed else 0)

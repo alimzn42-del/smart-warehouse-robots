@@ -1,0 +1,19 @@
+python3 shared/order_generator/run.py "put the seed here or from seed x to seed y" x < y
+example :
+this generate 10 scenario:
+python3 shared/order_generator/run.py 0-9
+this generate one scenario:
+python3 shared/order_generator/run.py 44
+
+it is saved in a file called "scenarios" outside the repo folder
+================================================================================================================
+"""One command: generate scenarios, save them, and validate every saved file.
+
+Examples (from the repo root):
+    python3 shared/order_generator/run.py 42
+    python3 shared/order_generator/run.py 0-9 --name batch
+    python3 shared/order_generator/run.py 42 --out ~/my_scenarios
+    python3 shared/order_generator/run.py 42 --set early_customer_share=0.5
+
+Files are saved as scenario_<name>_seed<N>.json (data_contract.md, section 4).
+The default output folder is outside the repo, so generated files are never committed.
