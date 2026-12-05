@@ -23,6 +23,17 @@ E[X] = sum over x of  p(x) * x
 S = c + c*q + c*q^2 + ...  =  c / (1 - q),    |q| < 1
 ```
 
+**Discount horizon** — the geometric series with `c = 1`, `q = γ` gives the total weight of all future steps.
+It is a rough count of how many steps ahead the agent "sees".
+
+```
+1 + γ + γ^2 + ...  =  1 / (1 - γ)
+
+horizon ≈ 1 / (1 - γ)        γ = 0.9 -> about 10 steps,  γ = 0.99 -> about 100 steps
+```
+
+Choose `γ` so that the goal is inside the horizon from the start state.
+
 ---
 
 ## 2. MDP
@@ -34,6 +45,12 @@ S = c + c*q + c*q^2 + ...  =  c / (1 - q),    |q| < 1
 - `P(s', r | s, a)`: probability of reaching state `s'` and receiving reward `r` after taking action `a` in state `s`.
 - `R`: the rewards, given by `P` (expected reward `R(s, a) = E[ r_(t+1) | s_t = s, a_t = a ]`).
 - `γ`: discount factor, `0 <= γ <= 1`; `γ < 1` is required unless every episode is guaranteed to end.
+
+For every state and action, the probabilities of all outcomes add up to 1:
+
+```
+sum over s', r of  P(s', r | s, a) = 1
+```
 
 **Markov property** — the next state and the reward depend only on the current state and action, not on the history.
 
@@ -59,7 +76,9 @@ G_t = r_(t+1) + γ * G_(t+1)
 **Policy**
 
 ```
-π(a | s) = probability of choosing action a in state s
+a = π(s)                                     deterministic policy
+π(a | s) = probability of choosing action a in state s      stochastic policy
+sum over a of  π(a | s) = 1
 ```
 
 **Goal**
@@ -91,6 +110,13 @@ with probability ε      ->  random action
 with probability 1 - ε  ->  argmax over a of Q(s, a)
 ```
 
+The same rule written as a policy (`|A|` = number of actions; the random pick can also land on the best action):
+
+```
+π(a | s) = 1 - ε + ε / |A|     if a = argmax over a' of Q(s, a')
+π(a | s) = ε / |A|             otherwise
+```
+
 **Linear epsilon decay**
 
 ```
@@ -99,6 +125,16 @@ with probability 1 - ε  ->  argmax over a of Q(s, a)
 ```
 
 `e` is the episode index, `E_decay` the episode where decay stops.
+
+**Exponential epsilon decay** — multiply by `k` after each episode, never below `ε_end`.
+
+```
+ε  <-  max(ε_end, k * ε),     0 < k < 1
+
+episodes to reach ε_end ≈ ln(ε_end / ε_start) / ln(k)
+```
+
+Example: `1.0 -> 0.05` with `k = 0.99` takes about 300 episodes.
 
 ---
 
@@ -127,6 +163,21 @@ If the time limit is part of the task itself, treat it as terminal and put the r
 
 ## 6. Q-learning (tabular)
 
+**Monte Carlo estimate (starting point)** — average of full returns, updated one episode at a time.
+`N(s, a)` = number of times `(s, a)` was tried. It needs the episode to finish before `G` is known.
+
+```
+Q(s, a)  <-  Q(s, a) + (1 / N(s, a)) * ( G - Q(s, a) )
+```
+
+Q-learning makes three changes:
+
+- `G` is replaced by the one-step target (bootstrapping), so there is no wait for the episode end.
+- `1 / N` is replaced by a constant `α`: targets keep improving, so recent ones should weigh more, and `1 / N -> 0` would stop learning.
+- Q-learning is off-policy: the target uses `max over a'`, so it learns `Q*`, while Monte Carlo averages the returns of the policy actually followed, `Q_π`.
+
+This is why the greedy run is optimal although training used `ε = 0.05`.
+
 **Target**
 
 ```
@@ -134,10 +185,18 @@ target = r                                    if terminated
 target = r + γ * max over a' of Q(s', a')     otherwise (including truncated)
 ```
 
+**TD error** — how far the target is from the current estimate.
+
+```
+δ = target - Q(s, a)
+```
+
 **Update** — move the visited cell a step of size `α` toward the target.
 
 ```
 Q(s, a)  <-  Q(s, a) + α * ( target - Q(s, a) )
+Q(s, a)  <-  Q(s, a) + α * δ                         same update, with the TD error
+Q(s, a)  <-  (1 - α) * Q(s, a) + α * target          same update, as a weighted average
 ```
 
 Only the cell of the state where the decision was made is updated; the next state's values are only read.
@@ -163,8 +222,36 @@ loss = (1 / N) * sum over i of  ( y_i - Q(s_i, a_i) )^2
 
 The target `y_i` is treated as a constant: no gradient flows through it.
 
+**Link to tabular Q-learning** — if every state had its own parameter (a table), one gradient step on `1/2 * (y - Q)^2` is exactly the tabular update:
+
+```
+d/dQ [ 1/2 * (y - Q)^2 ]  =  -(y - Q)
+
+Q  <-  Q - α * ( -(y - Q) )  =  Q + α * (y - Q)
+```
+
+This holds only for plain gradient descent with `lr = α` and the `1/2` factor. The loss above has no `1/2`, so one step is `Q + 2α * (y - Q)`; and with Adam (as in section 10) the step size is adapted per weight, so the match is only approximate.
+
+With shared weights `θ` the step moves the weights, not one value:
+
+```
+θ  <-  θ - lr * ∇_θ loss
+```
+
+One step changes the Q-values of all similar states (generalization), not only the trained one.
+
 - **Replay buffer**: stores transitions `(s, a, r, s', terminated)`; training uses random minibatches to break the correlation between consecutive steps. `terminated` (not `truncated`) is stored for the target.
 - **Target network**: a frozen copy of the online network used to compute `y_i`; its weights are copied from the online network every N steps.
+
+**Input encoding (grid)** — give the position as normalized coordinates, so neighbouring cells get close inputs.
+
+```
+x = ( row / (size - 1),  col / (size - 1) )
+```
+
+A flat index `row * size + col` is a bad input: on a 5x5 grid, index 4 is cell (0, 4) and index 5 is cell (1, 0) — close numbers, far cells.
+
+**Output layer** — no activation. Q-values can be negative; a ReLU there would cut them to 0.
 
 Training is judged by agent behaviour and return, not by the loss value.
 
@@ -202,3 +289,42 @@ With shelves in the way the real path can be longer; then `d` is only a lower bo
 - Avg return: -0.68 (episodes 1-500) -> 8.03 (episodes 4501-5000).
 - Avg steps: 13.40 -> 2.03 (best possible average = 2.00, the mean Manhattan distance over all start/shelf pairs; the gap is due to `ε = 0.05`).
 - Greedy evaluation (`ε = 0`) on all 72 start/shelf pairs: 72/72 reached, 72/72 on the shortest path.
+
+---
+
+## 10. M1 toy experiment (tabular Q-learning vs DQN)
+
+**Setup**
+
+- 5x5 grid, 4-direction moves; fixed start (0, 0), delivery door (4, 4), one keepout cell (2, 2); state = robot cell (25 states).
+- Rewards: -1 per step; the step that reaches the door gives +10 instead of -1; entering the keepout gives -10. Both end the episode (`terminated`). Wall hit = stay in place, -1.
+- 50-step limit = `truncated` (target still uses the next state).
+- Shared settings: `γ = 0.9`; `ε` exponential 1.0 -> 0.05 with `k = 0.99` per episode (reaches 0.05 at about episode 300); 500 episodes; seed 0.
+- Computed with local scripts `~/learning/rl/q_learning.py`, `dqn.py`, `grid_env.py` (not in the repo).
+- Tabular: `α = 0.1`.
+- DQN: MLP 2-64-64-4 (ReLU hidden, linear output), input = normalized (row, col); Adam, lr = 1e-3; MSE loss; replay buffer 10,000; batch 64; training starts after 500 stored transitions; target network copied every 200 steps; CPU.
+
+**How the logged numbers are computed**
+
+- Episode reward = plain (undiscounted) sum of rewards in the episode — not `G_0` as in section 9.
+- Each logged value is the mean over 50 consecutive episodes.
+- Best possible episode reward: shortest path = 8 steps, `7 * (-1) + 10 = 3`. There are 34 such paths (`C(8,4) - C(4,2)*C(4,2) = 70 - 36`).
+
+**Result**
+
+| | Tabular | DQN |
+|---|---|---|
+| Avg reward, episodes 1-50 | -24.26 | -30.30 |
+| Avg reward, episodes 451-500 | 2.74 | 2.56 |
+| Greedy run (`ε = 0`) | 3.0 in 8 steps | 3.0 in 8 steps |
+| Training time | 0.1 s | about 6 s (5.8-6.6 s over 3 runs) |
+
+**Findings**
+
+- Tabular values on the visited path match the Bellman equation to 2 decimals, e.g. start (0, 0) = -0.43 = `-1 + 0.9 * 0.63`.
+- Tabular corners (0, 4) and (4, 0) are wrong (-0.43, -0.51; true value 4.58): rarely visited, so rarely updated.
+- DQN generalizes: the same corners give 4.81 and 4.78. But it is less exact on the main path, e.g. (1, 1) = 0.11 vs true 1.81, diagonal to the keepout.
+- DQN gives values to the door and keepout cells (10.47, 1.80) although no transition starts there: extrapolation from neighbours, never used.
+- DQN starts worse because it does not train before the 500-transition warm-up.
+- The greedy paths differ (34 equal shortest paths); both are optimal.
+- One seed per method: small differences in reward dips are not conclusive.
