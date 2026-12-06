@@ -1,0 +1,101 @@
+# layout_spec.yaml - Smart Warehouse Robots
+# Version: 1.1 | Date: 2026-12-06 | Owner: Mohammed (M3) | Reviewer: Baraa (B4)
+# Single source of truth for the warehouse layout.
+# Read by: grid env (B8, M13), Gazebo world (M6), central brain (M17), evaluation (A8).
+# Coordinates, access cells and metric positions are derived from `grid`
+# by the shared loader; they are never written by hand anywhere else.
+
+spec_version: "1.1"
+
+# Metres per cell. Larger than TB4 (0.34 m) plus margin, so a robot stays inside its cell,
+# robots in adjacent cells do not block each other in Nav2, one-cell aisles are passable,
+# and cell index equals metres.
+# Note for M6: the one-cell aisles (x = 3, 6, 8, 11) leave about 0.33 m per side
+# ((1.0 - 0.34) / 2), which may be less than the Nav2 safety margin. Test them with
+# TB4 + Nav2 in Gazebo. If the robot does not enter, make the shelf models narrower
+# than the cell; do not change cell_size.
+cell_size: 1.0
+
+# Origin at the bottom-left corner of the grid; all coordinates are positive.
+# The last text line of `grid` is y = 0. Cell centre in metres: ((x + 0.5), (y + 0.5)) * cell_size.
+# The SLAM map origin (M7) must be this same corner: the bottom-left of the grid
+# (outside corner of the bottom-left wall cell), so map coordinates equal these coordinates.
+frame:
+  origin: bottom_left
+  x_axis: right
+  y_axis: up
+  row_to_y: "y = height - 1 - row"
+
+legend:
+  "#": wall
+  "=": free           # main corridor (two lanes)
+  ".": free           # short aisle between shelves (one lane)
+  "S": shelf_slot     # block shelf, faces left/right
+  "W": shelf_slot     # wall shelf, faces up/down
+  "P": pickup
+  "D": delivery_door
+  "K": parking
+  "C": charger
+  "X": keepout
+
+# Which side of each shelf a robot uses to place or take a box.
+# x = from the left/right neighbour, y = from the up/down neighbour.
+# Only free cells on that axis are access cells.
+shelf_access:
+  "S": "x"
+  "W": "y"
+
+# 16 x 10 m. Pickup and door on opposite short walls.
+# Shelf rows run across the pickup-door line; short aisles open at both ends.
+# Middle column of shelves is reachable from both sides.
+# Parking (top) and chargers (bottom) sit in their own row along each long wall,
+# so the main corridors stay two lanes. X = customer waiting area next to the door;
+# the door side has one extra column so the corridor stays two lanes beside it.
+# 2 chargers for 3 robots on purpose: chargers are a shared resource, so robots must
+# plan when to charge. Whether charging is decided by RL or by a rule is decided at B16.
+# W shelves are reached from the outer lane of a main corridor (y = 7 for the top,
+# y = 2 for the bottom). This is intended: while a robot loads a W shelf it blocks that
+# lane, and other robots pass on the inner lane (y = 6 or y = 3).
+grid: |
+  ################
+  #WW###KKK####WW#
+  #==============#
+  #==============#
+  P==.SS.S.SS.===D
+  #==.SS.S.SS.==X#
+  #==============#
+  #==============#
+  #WW####CC####WW#
+  ################
+
+# Two levels per slot, each level reachable on its own; one box per level.
+# 18 slots x 2 levels = 36 boxes. Design scenario: generator defaults except
+# late_wait_s = [60, 3600]. Peak boxes on shelves, 1000 runs (seeds 0-999), idealised
+# model (robots move boxes instantly, so real peaks are likely higher):
+# median 15, p90 22, max 31 of 36 (86% full).
+# Reproduce: python3 shared/layout/estimate_peaks.py --seeds 0-999 --set 'late_wait_s=[60,3600]'
+# The extra cost of the upper level agreed by the team is defined in the grid env (B8),
+# not here.
+shelf_levels: 2
+
+# A real dispatch area has limited space. Peak boxes at the door, same 1000 runs:
+# median 3, p90 4, max 6, so 8 is rarely reached.
+# Behaviour when full is defined in the env (B8), not here.
+delivery_door_capacity: 8
+
+# null = unlimited. Box arrival times are fixed by the scenario (data contract),
+# so the line cannot be stopped. Queue length is measured as backlog (B13).
+pickup_queue_capacity: null
+
+# Labels for analysis only (e.g. where the policy stored which boxes).
+# Sections never restrict any decision.
+sections:
+  - name: near_pickup
+    x_min: 0
+    x_max: 5
+  - name: middle
+    x_min: 6
+    x_max: 8
+  - name: near_door
+    x_min: 9
+    x_max: 15

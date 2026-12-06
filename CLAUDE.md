@@ -45,7 +45,7 @@ Simulation only. Deadline: 2026-12-23.
   grid env and ROS. Details: shared/data_contract.md, section 8.
 
 ## Shared contracts (single source of truth)
-- Layout: layout_spec.yaml (not created yet (task M3))
+- Layout: layout_spec.yaml (shared/layout_spec.yaml, task M3, in review)
 - Data format: data_contract.md (shared/data_contract.md)
 - RL equations: docs/theory/rl_equations.md (one shared file, no second one)
 Any code that reads layout or product data must read these files,
