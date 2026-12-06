@@ -1,11 +1,14 @@
 # M2 - Nav2 concepts (odom frame, odom -> base_link, Nav2 as a black box)
 
 Measured on the running TurtleBot 4 depot sim (ROS 2 Jazzy, Gazebo Harmonic), 2026-12-07.
-Started with `~/tb4_sim/start_tb4_sim.sh` (sim -> localization -> Nav2; see
-[M2_tb4_sim_fix_notes.md](M2_tb4_sim_fix_notes.md)).
+Started with `scripts/sim/start_tb4_depot_sim.sh` (sim -> localization -> initial pose -> Nav2;
+manual steps and why in [M2_tb4_sim_fix_notes.md](M2_tb4_sim_fix_notes.md)).
 
 Graph: [labeled rqt_graph (SVG)](M2_rqt_graph_labeled.svg) / [PNG](M2_rqt_graph_labeled.png),
 made from the unmodified export [M2_rqt_graph.dot](M2_rqt_graph.dot).
+Labeled source: [M2_rqt_graph_labeled.dot](M2_rqt_graph_labeled.dot); re-render from `docs/tasks/` with
+`dot -Tsvg M2_rqt_graph_labeled.dot -o M2_rqt_graph_labeled.svg` and
+`dot -Tpng -Gdpi=110 M2_rqt_graph_labeled.dot -o M2_rqt_graph_labeled.png`.
 
 ## 1. Frames
 - `odom`: pose from wheel odometry. It is smooth and continuous (no jumps), but it drifts over time.
@@ -21,7 +24,7 @@ made from the unmodified export [M2_rqt_graph.dot](M2_rqt_graph.dot).
 | Evidence | Command | Result |
 |---|---|---|
 | TF from odometry enabled | `ros2 param get /diffdrive_controller enable_odom_tf` | `True` (also `publish_rate 62.0`, `odom_frame_id odom`, `base_frame_id base_link`) |
-| Rate of `odom -> base_link` on `/tf` | 12 s subscription to `/tf`, unique header stamps | 62.0 Hz (sim time), 0 duplicate stamps = one source at `publish_rate` |
+| Rate of `odom -> base_link` on `/tf` | `python3 scripts/sim/tf_rates.py 12` | 62.0 Hz (sim time), 0 duplicate stamps. One source at `publish_rate`; a second publisher would raise the rate or repeat stamps |
 
 `odom_base_tf_bridge` is **registered** as a `/tf` publisher, but it **sends nothing**:
 
@@ -32,10 +35,12 @@ made from the unmodified export [M2_rqt_graph.dot](M2_rqt_graph.dot).
 | Messages on that topic | `gz topic -e -t /model/turtlebot4/tf` for 15 s | 0 messages |
 | Why | `irobot_create_description/urdf/create3.urdf.xacro:285-293` | For Gazebo (`ignition`) the robot has only a `PosePublisher` (topic `/model/turtlebot4/pose`). There is no plugin that publishes `/model/turtlebot4/tf` |
 
-Result: there are not two publishers of `odom -> base_link` today. The bridge is a leftover that would
-start publishing a second `odom -> base_link` if a Gazebo odometry/TF plugin were added later.
+Result: there are not two publishers of `odom -> base_link` today. The bridge is unused in this Gazebo
+setup; it would start publishing a second `odom -> base_link` if a Gazebo plugin publishing
+`/model/turtlebot4/tf` were added.
 
-Other `/tf` and `/tf_static` publishers (frames seen in a 12 s capture):
+Other `/tf` and `/tf_static` publishers (frames from `python3 scripts/sim/tf_rates.py 12`,
+publisher nodes from `ros2 topic info -v /tf` and `/tf_static`):
 
 | Node | Transform |
 |---|---|
@@ -50,7 +55,8 @@ Other `/tf` and `/tf_static` publishers (frames seen in a 12 s capture):
 **Inputs**
 - TF: `map -> odom` (AMCL) and `odom -> base_link` (diffdrive_controller).
 - Goal: `navigate_to_pose` action (`navigate_through_poses` for several poses), served by `bt_navigator`.
-- `/map` (map_server, latched) and `/scan` (costmaps, collision_monitor, AMCL).
+- `/map` from map_server, published with `transient_local` durability: a subscriber that starts later
+  still gets the last map. `/scan` (local_costmap, global_costmap, collision_monitor, amcl).
 - `/odom` (controller_server, bt_navigator).
 
 **Outputs**
@@ -79,19 +85,35 @@ Other `/tf` and `/tf_static` publishers (frames seen in a 12 s capture):
 | `amcl` `global_frame_id` / `odom_frame_id` / `base_frame_id` / `scan_topic` | `map` / `odom` / `base_link` / `scan` |
 
 ## 4. Open issues for B5 / M11
-1. **TF publisher (section 2):** `odom_base_tf_bridge` publishes nothing today. If a Gazebo TF/odometry
-   plugin is added (or for multi-robot namespacing), check that only one node publishes `odom -> base_link`.
-   With 3 robots, each robot needs its own namespaced frames (`robotN/odom`, `robotN/base_link`).
+1. **TF publisher (section 2):** `odom_base_tf_bridge` publishes nothing today. If a Gazebo plugin that
+   publishes `/model/<robot>/tf` is added, check that only one node publishes `odom -> base_link` per robot.
+   **How TurtleBot 4 does multiple robots:** each robot gets a namespace, and its TF goes on a namespaced
+   topic (`/<ns>/tf`, `/<ns>/tf_static`). Frame names stay the same (`map`, `odom`, `base_link`); there is
+   no frame prefix. So there are 3 separate TF trees, one per robot. Sources (under `/opt/ros/jazzy/share/`):
+   - `turtlebot4_gz_bringup/launch/turtlebot4_spawn.launch.py:128` `PushRosNamespace(namespace)`, and
+     `:214-215`, `:233-234` remap `/tf` -> `tf`, `/tf_static` -> `tf_static` (relative, so `/<ns>/tf`).
+   - `turtlebot4_navigation/launch/localization.launch.py:57` and `nav2.launch.py:64` push the same namespace;
+     `nav2_bringup/launch/localization_launch.py:55` and `navigation_launch.py:62` remap `/tf` -> `tf`.
+   - `turtlebot4_navigation/launch/slam.launch.py:89-90` `SetRemap('/tf', namespace + '/tf')`.
+   - No `frame_prefix` in `turtlebot4_spawn.launch.py`; `irobot_create_control/config/control.yaml:31-32`
+     uses plain `odom_frame_id: odom`, `base_frame_id: base_link`.
+   Consequence for B5/M11: anything that reads TF (RViz, any node we write) must subscribe to the robot's
+   `/<ns>/tf`; a single global `/tf` would mix three `odom -> base_link` transforms with the same names.
 2. **Startup overload on WSL:** starting all nodes at once can drop a lifecycle service reply,
    so localization or Nav2 never becomes active (see [M2_tb4_sim_fix_notes.md](M2_tb4_sim_fix_notes.md)).
-   With 3 robots there are about 3x more DDS participants, so this will be worse.
-   Use a staggered start (robot by robot, then localization, then Nav2).
+   With 3 robots there will be roughly 3x more ROS processes (each robot has its own bridges, controllers,
+   localization and Nav2; Gazebo is shared), so this will be worse. Estimate, not measured.
+   Use a staggered start (robot by robot, then localization, then Nav2), as in `scripts/sim/start_tb4_depot_sim.sh`.
 
 ## How the numbers were measured
 - Params: `ros2 param get <node> <param>` on the running sim.
-- TF rates: subscribe to `/tf` and `/tf_static` for 12 s, count transforms per (parent, child),
-  rate = (unique stamps - 1) / stamp span (sim time). One run.
-- Topic endpoints: `ros2 topic info -v /tf`, `/tf_static`, `/cmd_vel`, `/diffdrive_controller/cmd_vel`.
+- TF rates: `python3 scripts/sim/tf_rates.py 12` (subscribes to `/tf` and `/tf_static` for 12 s, counts
+  transforms per (parent, child), rate = (unique stamps - 1) / stamp span in sim time). Two runs on
+  2026-12-07: sim run started 00:55 (an earlier copy of the same code) and 01:48 (this script), both 62.0 Hz with 0 duplicate stamps for `odom -> base_link`.
+- Gazebo side of the bridge: `gz topic -i -t /model/turtlebot4/tf` and `gz topic -e -t /model/turtlebot4/tf`
+  for 15 s (two runs, 0 messages both times).
+- Topic endpoints: `ros2 topic info -v` on `/tf`, `/tf_static`, `/cmd_vel`, `/diffdrive_controller/cmd_vel`,
+  `/scan`, `/odom`, `/plan`.
 - Graph check: all 48 edges of the rqt export (without `transform_listener_impl_*`) are in the
   labeled graph; 2 dashed edges were added (`/cmd_vel -> motion_control`,
   `motion_control -> /diffdrive_controller/cmd_vel`), both verified with `ros2 topic info -v`.
