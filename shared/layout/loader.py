@@ -8,10 +8,11 @@ from pathlib import Path
 
 import yaml
 
-SUPPORTED_VERSIONS = {"1.0"}
+SUPPORTED_VERSIONS = {"1.1"}
 DEFAULT_SPEC_PATH = Path(__file__).resolve().parent.parent / "layout_spec.yaml"
 WALKABLE_TYPES = {"free", "pickup", "delivery_door", "parking", "charger"}
 NEIGHBOURS = ((1, 0), (-1, 0), (0, 1), (0, -1))
+AXES = {"x": ((1, 0), (-1, 0)), "y": ((0, 1), (0, -1))}
 
 
 @dataclass
@@ -48,6 +49,17 @@ def load_layout(path=DEFAULT_SPEC_PATH):
     if version not in SUPPORTED_VERSIONS:
         raise ValueError(f"unsupported spec_version: {version!r}")
 
+    legend = spec["legend"]
+    shelf_access = spec["shelf_access"]
+    for char, axis in shelf_access.items():
+        if legend.get(char) != "shelf_slot":
+            raise ValueError(f"shelf_access key {char!r} is not a shelf_slot character")
+        if axis not in AXES:
+            raise ValueError(f"shelf_access for {char!r} must be 'x' or 'y', got {axis!r}")
+    for char, cell_type in legend.items():
+        if cell_type == "shelf_slot" and char not in shelf_access:
+            raise ValueError(f"shelf character {char!r} has no shelf_access entry")
+
     rows = spec["grid"].rstrip("\n").split("\n")
     height = len(rows)
     width = len(rows[0])
@@ -55,9 +67,9 @@ def load_layout(path=DEFAULT_SPEC_PATH):
         if len(row) != width:
             raise ValueError(f"grid row {i} has length {len(row)}, expected {width}")
 
-    legend = spec["legend"]
     types = [[None] * width for _ in range(height)]
     cells = {name: [] for name in set(legend.values())}
+    shelf_chars = {}
     for row_index, row in enumerate(rows):
         y = height - 1 - row_index
         for x, char in enumerate(row):
@@ -66,12 +78,15 @@ def load_layout(path=DEFAULT_SPEC_PATH):
             cell_type = legend[char]
             types[y][x] = cell_type
             cells[cell_type].append((x, y))
+            if cell_type == "shelf_slot":
+                shelf_chars[(x, y)] = char
 
     access = {}
     for x, y in cells.get("shelf_slot", []):
+        directions = AXES[shelf_access[shelf_chars[(x, y)]]]
         access[(x, y)] = [
             (x + dx, y + dy)
-            for dx, dy in NEIGHBOURS
+            for dx, dy in directions
             if 0 <= x + dx < width
             and 0 <= y + dy < height
             and types[y + dy][x + dx] == "free"

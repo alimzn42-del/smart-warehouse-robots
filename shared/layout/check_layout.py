@@ -8,6 +8,7 @@ from collections import deque
 from loader import NEIGHBOURS, WALKABLE_TYPES, load_layout
 
 EXPECTED_COUNTS = {"pickup": 1, "delivery_door": 1, "parking": 3, "charger": 2}
+EXPECTED_TWO_SIDED = 2
 
 
 def flood(layout, start):
@@ -44,6 +45,13 @@ def check(layout):
     for slot, cells in layout.access.items():
         if not cells:
             problems.append(f"shelf slot {slot} has no access cell")
+
+    two_sided = [slot for slot, cells in layout.access.items() if len(cells) == 2]
+    if len(two_sided) != EXPECTED_TWO_SIDED:
+        problems.append(
+            f"slots with two access cells: found {len(two_sided)}, "
+            f"expected {EXPECTED_TWO_SIDED}: {sorted(two_sided)}"
+        )
 
     targets = set()
     for cells in layout.access.values():

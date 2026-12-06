@@ -1,11 +1,11 @@
 # layout_spec.yaml - Smart Warehouse Robots
-# Version: 1.0 | Date: 2026-12-06 | Owner: Mohammed (M3) | Reviewer: Baraa (B4)
+# Version: 1.1 | Date: 2026-12-06 | Owner: Mohammed (M3) | Reviewer: Baraa (B4)
 # Single source of truth for the warehouse layout.
 # Read by: grid env (B8, M13), Gazebo world (M6), central brain (M17), evaluation (A8).
 # Coordinates, access cells and metric positions are derived from `grid`
 # by the shared loader; they are never written by hand anywhere else.
 
-spec_version: "1.0"
+spec_version: "1.1"
 
 # Metres per cell. Larger than TB4 (0.34 m) plus margin, so a robot stays inside its cell,
 # robots in adjacent cells do not block each other in Nav2, one-cell aisles are passable,
@@ -24,12 +24,20 @@ legend:
   "#": wall
   "=": free           # main corridor (two lanes)
   ".": free           # short aisle between shelves (one lane)
-  "S": shelf_slot
+  "S": shelf_slot     # block shelf, faces left/right
+  "W": shelf_slot     # wall shelf, faces up/down
   "P": pickup
   "D": delivery_door
   "K": parking
   "C": charger
   "X": keepout
+
+# Which side of each shelf a robot uses to place or take a box.
+# x = from the left/right neighbour, y = from the up/down neighbour.
+# Only free cells on that axis are access cells.
+shelf_access:
+  "S": "x"
+  "W": "y"
 
 # 16 x 10 m. Pickup and door on opposite short walls.
 # Shelf rows run across the pickup-door line; short aisles open at both ends.
@@ -39,14 +47,14 @@ legend:
 # the door side has one extra column so the corridor stays two lanes beside it.
 grid: |
   ################
-  #SS###KKK####SS#
+  #WW###KKK####WW#
   #==============#
   #==============#
   P==.SS.S.SS.===D
   #==.SS.S.SS.==X#
   #==============#
   #==============#
-  #SS####CC####SS#
+  #WW####CC####WW#
   ################
 
 # Two levels per slot, each level reachable on its own; one box per level.
