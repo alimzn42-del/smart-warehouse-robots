@@ -59,10 +59,14 @@ grid: |
 
 # Two levels per slot, each level reachable on its own; one box per level.
 # 18 slots x 2 levels = 36 boxes. Design scenario: generator defaults except
-# late_wait_s = [60, 3600] -> expected peak ~25 boxes on shelves (~70% full).
+# late_wait_s = [60, 3600]. Peak boxes on shelves, 1000 runs (seeds 0-999), idealised
+# model (robots move boxes instantly, so real peaks are likely higher):
+# median 15, p90 22, max 31 of 36 (86% full).
+# Reproduce: python3 shared/layout/estimate_peaks.py --seeds 0-999 --set 'late_wait_s=[60,3600]'
 shelf_levels: 2
 
-# A real dispatch area has limited space. Expected peak ~6 boxes, so 8 is rarely reached.
+# A real dispatch area has limited space. Peak boxes at the door, same 1000 runs:
+# median 3, p90 4, max 6, so 8 is rarely reached.
 # Behaviour when full is defined in the env (B8), not here.
 delivery_door_capacity: 8
 

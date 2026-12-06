@@ -64,6 +64,21 @@ def check(layout):
         if missing:
             problems.append(f"not connected to {start}: {missing}")
 
+    covered = [0] * w
+    for section in layout.sections:
+        lo, hi = section["x_min"], section["x_max"]
+        if not 0 <= lo <= hi < w:
+            problems.append(f"section {section['name']}: x {lo}..{hi} not inside 0..{w - 1}")
+            continue
+        for x in range(lo, hi + 1):
+            covered[x] += 1
+    gaps = [x for x, n in enumerate(covered) if n == 0]
+    overlaps = [x for x, n in enumerate(covered) if n > 1]
+    if gaps:
+        problems.append(f"no section covers x = {gaps}")
+    if overlaps:
+        problems.append(f"sections overlap at x = {overlaps}")
+
     pickups = layout.cells.get("pickup", [])
     doors = layout.cells.get("delivery_door", [])
     if pickups and pickups[0][0] != 0:
