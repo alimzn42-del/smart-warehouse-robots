@@ -6,7 +6,7 @@ An empty list means the rule holds.
 """
 import math
 
-CONTRACT_VERSION = "0.4"
+CONTRACT_VERSION = "0.4"   # the version this code produces
 SUPPORTED_VERSIONS = {CONTRACT_VERSION}
 REQUIRED_FIELDS = [
     "contract_version", "generator", "seed", "box_capacity",
@@ -24,7 +24,10 @@ EVENT_FIELDS = {
 
 
 def is_int(x):
-    """Check if x is an integer and not a boolean."""
+    """Check if x is an integer and not a boolean.
+
+    In Python, True is an int, so bool must be excluded (rule 8).
+    """
     return isinstance(x, int) and not isinstance(x, bool)
 
 
@@ -53,7 +56,10 @@ def _events(s):
 
 
 def _well_formed(ev):
-    """True if the event has the right envelope, type, and exact data fields."""
+    """True if the event has the right envelope, a known type and the exact data fields.
+
+    Broken events are reported by rule 11; the other rules skip them.
+    """
     return (
         isinstance(ev, dict)
         and set(ev) == {"time_s", "type", "data"}
@@ -65,7 +71,7 @@ def _well_formed(ev):
 
 
 def _of_type(s, typ):
-    """Return (list index, event) for every well-formed event of this type."""
+    """Return (list index, event) for every well-formed event of this type, in list order."""
     return [
         (i, ev) for i, ev in enumerate(_events(s))
         if _well_formed(ev) and ev["type"] == typ
@@ -119,7 +125,7 @@ def rule_02(s):
 
 
 def rule_03(s):
-    """generator is an object with name, version, and settings."""
+    """generator is an object with name, version (non-empty strings) and settings (object)."""
     if "generator" not in s:
         return []
     g = s["generator"]
@@ -179,7 +185,10 @@ def rule_07(s):
 
 
 def rule_08(s):
-    """All numbers are finite."""
+    """All numbers are finite.
+
+    true/false are rejected by is_int / is_number in each rule.
+    """
     out = []
 
     def scan(obj, path):
@@ -330,7 +339,7 @@ def rule_17(s):
 
 
 def rule_18(s):
-    """box_index starts at 1 for each order and increases by 1, no gaps."""
+    """box_index starts at 1 for each order and increases by 1, no gaps, no repeats."""
     out, count = [], {}
     for i, ev in _of_type(s, "box_arrived"):
         oid = ev["data"]["order_id"]
@@ -371,12 +380,16 @@ def rule_20(s):
     for oid, boxes in per_order.items():
         for i, n in boxes[:-1]:
             if n != cap:
-                out.append(f"events[{i}]: box of order {oid} is not full")
+                out.append(f"events[{i}]: box of order {oid} is not full "
+                           f"but is not the last box")
     return out
 
 
 def rule_21(s):
-    """Exactly one per order, after its last box. total_boxes = ceil."""
+    """Exactly one per order, after its last box_arrived.
+
+    total_boxes = number of box_arrived events = ceil(containers_requested / box_capacity).
+    """
     cap = _capacity(s)
     requested = _requested(s)
     positions = _box_positions(s)
@@ -395,16 +408,18 @@ def rule_21(s):
         if any(b > i for b in boxes):
             out.append(f"events[{i}]: box_arrived of order {oid} comes after order_completed")
         if not is_int(d["total_boxes"]) or d["total_boxes"] != len(boxes):
-            out.append(f"events[{i}]: total_boxes must equal {len(boxes)}")
+            out.append(f"events[{i}]: total_boxes must equal the number of "
+                       f"box_arrived events ({len(boxes)})")
         req = requested[oid]
         if cap is not None and is_int(req) and req >= 1:
             if len(boxes) != -(-req // cap):
-                out.append(f"events[{i}]: number of boxes must be ceil")
+                out.append(f"events[{i}]: number of boxes must be "
+                           f"ceil(containers_requested / box_capacity)")
     return out
 
 
 def rule_22(s):
-    """containers_filled = sum of containers of its boxes."""
+    """containers_filled = sum of containers of its boxes = containers_requested."""
     requested = _requested(s)
     sums = {}
     for _, ev in _of_type(s, "box_arrived"):
@@ -416,12 +431,14 @@ def rule_22(s):
         d = ev["data"]
         oid = d["order_id"]
         if not is_int(oid) or oid not in requested:
-            continue
+            continue  # rule 21 reports this
         total = sums.get(oid, 0)
         if not is_int(d["containers_filled"]) or d["containers_filled"] != total:
-            out.append(f"events[{i}]: containers_filled must equal sum ({total})")
+            out.append(f"events[{i}]: containers_filled must equal the sum of its "
+                       f"boxes ({total})")
         if is_int(requested[oid]) and total != requested[oid]:
-            out.append(f"events[{i}]: boxes hold {total}, asked for {requested[oid]}")
+            out.append(f"events[{i}]: boxes hold {total} containers, order asked for "
+                       f"{requested[oid]}")
     return out
 
 

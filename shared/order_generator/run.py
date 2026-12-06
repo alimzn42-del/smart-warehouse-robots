@@ -9,7 +9,7 @@ from .validator import load_scenario, validate
 
 
 def parse_seeds(text):
-    """Parse '42', '0-9', or '1,5,9' into a list of integer seeds."""
+    """Parse '42', '0-9', or '1,5,9' into a list of integer seeds ('0-4,10' also works)."""
     seeds = []
     for part in text.split(","):
         if "-" in part:
@@ -25,7 +25,7 @@ def parse_seeds(text):
 
 
 def parse_settings(items):
-    """Parse ['early_customer_share=0.5'] into {'early_customer_share': 0.5}."""
+    """Parse ['early_customer_share=0.5'] into {'early_customer_share': 0.5}. Values are JSON."""
     settings = {}
     for item in items:
         key, sep, value = item.partition("=")

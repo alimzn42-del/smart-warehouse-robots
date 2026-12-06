@@ -25,6 +25,44 @@
 | `time_decimals` | 1 | Time rounding precision |
 
 ## How to Run
-`python3 shared/order_generator/run.py 42`
-`python3 shared/order_generator/run.py 0-9 --name batch`
-`python3 shared/order_generator/run.py 42 --set box_capacity=4 --set early_customer_share=0.5`
+Run every command from the repo root. The scripts use relative imports, so
+`run.py` and `validator.py` must be started as modules (`python3 -m ...`);
+`python3 shared/order_generator/run.py` fails with `ImportError`.
+
+To generate a single scenario (seed 42), saved to `~/scenarios`:
+```
+python3 -m shared.order_generator.run 42
+```
+
+To generate a range of scenarios (seeds 0 to 9):
+```
+python3 -m shared.order_generator.run 0-9 --name batch
+```
+
+To save them elsewhere:
+```
+python3 -m shared.order_generator.run 42 --out /tmp/scenarios
+```
+
+To override settings (one `--set` per setting, values are JSON):
+```
+python3 -m shared.order_generator.run 42 --set box_capacity=4 --set early_customer_share=0.5
+```
+
+## Validation
+Validate a single scenario file (here the example from the contract):
+```
+python3 -m shared.order_generator.validator shared/order_generator/examples/valid_example.json
+```
+It prints `OK (rules 1-24)` or `INVALID` with one line per problem. Python may also print a
+harmless `RuntimeWarning` from `runpy`, because the package `__init__.py` already imports
+`validator`.
+
+## Running Tests
+```
+python3 -m pytest shared/order_generator/tests/
+```
+or, without pytest:
+```
+python3 shared/order_generator/tests/test_order_generator.py
+```

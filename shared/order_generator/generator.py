@@ -15,9 +15,9 @@ from .validator import validate
 GENERATOR_NAME = "order_generator"
 GENERATOR_VERSION = "0.1"
 
-# Every number the team left open lives here. All of it is copied into settings.
+# Every number the team left open lives here. All of it is copied into generator.settings.
 DEFAULT_SETTINGS = {
-    "box_capacity": 6,               # containers per box
+    "box_capacity": 6,               # containers per box (read by everyone from the scenario)
     "duration_s": 7200.0,            # new orders are placed until this time
     "peak_start_time_s": 3600.0,     # calm before this time, peak after it
     "calm_orders_per_hour": 6.0,
@@ -25,12 +25,12 @@ DEFAULT_SETTINGS = {
     "n_customers": 10,
     "min_containers": 1,             # per order
     "max_containers": 14,
-    "first_box_delay_s": [60.0, 180.0],    # order placed -> first box
-    "box_gap_s": [30.0, 90.0],             # between boxes of same order
-    "early_customer_share": 0.3,     # share waiting before first box
-    "late_wait_s": [60.0, 1800.0],   # others arrive this long after first box
-    "pickup_error_s": 300.0,         # pickup_time_s differs by up to +/- this
-    "time_decimals": 1,              # all times rounded to this many decimals
+    "first_box_delay_s": [60.0, 180.0],    # order placed -> first box arrives
+    "box_gap_s": [30.0, 90.0],             # between boxes of the same order
+    "early_customer_share": 0.3,     # share of orders whose customer waits before the first box
+    "late_wait_s": [60.0, 1800.0],   # other customers arrive this long after the first box
+    "pickup_error_s": 300.0,         # pickup_time_s differs from the arrival by up to +/- this
+    "time_decimals": 1,              # all times are rounded to this many decimals
 }
 
 # Order of events that share the same time (causal order).
@@ -75,11 +75,13 @@ def _check_settings(cfg):
     if cfg["time_decimals"] < 0:
         raise ValueError("time_decimals must be >= 0")
     if cfg["min_containers"] < 1 or cfg["max_containers"] < cfg["min_containers"]:
-        raise ValueError("container range must satisfy 1 <= min <= max")
+        raise ValueError("container range must satisfy "
+                         "1 <= min_containers <= max_containers")
     if cfg["duration_s"] <= 0 or cfg["duration_s"] > 1e6:
         raise ValueError("duration_s must be > 0 and <= 1,000,000")
     if not (0 < cfg["peak_start_time_s"] < cfg["duration_s"]):
-        raise ValueError("peak_start_time_s must satisfy 0 < peak < duration")
+        raise ValueError("peak_start_time_s must satisfy "
+                         "0 < peak_start_time_s < duration_s")
     if cfg["calm_orders_per_hour"] <= 0:
         raise ValueError("calm_orders_per_hour must be > 0")
     if cfg["peak_orders_per_hour"] <= 0:
@@ -166,10 +168,10 @@ def generate(seed, settings=None):
             arrival = box_times[0] + rng.uniform(*cfg["late_wait_s"])
         arrival = r(arrival)
 
-        # pickup_time_s: the customer's stated pickup time.
-        # Actual arrival differs by up to pickup_error_s. Instead of clamping
-        # (which causes a spike at t0+1), we clip only the early-side error so
-        # the whole range stays inside (t0, arrival+error].
+        # pickup_time_s: the customer's stated pickup time. Actual arrival differs by up to
+        # pickup_error_s in either direction, but the stated time must be strictly after t0.
+        # Instead of clamping (which spikes at t0+1 when the customer arrives early),
+        # clip only the early-side error so the whole range stays inside (t0, arrival+error].
         err = cfg["pickup_error_s"]
         floor = t0 + 1.0
         err_lo = max(-err, floor - arrival)
@@ -182,7 +184,7 @@ def generate(seed, settings=None):
 
         left = containers
         for k, bt in enumerate(box_times, start=1):
-            n = min(cap, left)                        # every box full except last
+            n = min(cap, left)                        # every box full except the last
             left -= n
             rows.append((bt, RANK_BOX_OR_CUSTOMER, order_id, k, "box_arrived", {
                 "order_id": order_id, "box_index": k, "containers": n,
@@ -218,7 +220,10 @@ def generate(seed, settings=None):
 
 
 def save_scenario(scenario, folder, name="default"):
-    """Save the scenario as scenario_<name>_seed<N>.json in the folder."""
+    """Save the scenario as scenario_<name>_seed<N>.json in the folder.
+
+    Evaluation and tests use this file name (contract, section 4).
+    """
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"scenario_{name}_seed{scenario['seed']}.json")
     with open(path, "w", encoding="utf-8") as f:
