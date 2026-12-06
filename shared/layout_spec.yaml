@@ -1,0 +1,76 @@
+# layout_spec.yaml - Smart Warehouse Robots
+# Version: 1.0 | Date: 2026-12-06 | Owner: Mohammed (M3) | Reviewer: Baraa (B4)
+# Single source of truth for the warehouse layout.
+# Read by: grid env (B8, M13), Gazebo world (M6), central brain (M17), evaluation (A8).
+# Coordinates, access cells and metric positions are derived from `grid`
+# by the shared loader; they are never written by hand anywhere else.
+
+spec_version: "1.0"
+
+# Metres per cell. Larger than TB4 (0.34 m) plus margin, so a robot stays inside its cell,
+# robots in adjacent cells do not block each other in Nav2, one-cell aisles are passable,
+# and cell index equals metres.
+cell_size: 1.0
+
+# Origin at the bottom-left corner of the grid; all coordinates are positive.
+# The last text line of `grid` is y = 0. Cell centre in metres: ((x + 0.5), (y + 0.5)) * cell_size.
+frame:
+  origin: bottom_left
+  x_axis: right
+  y_axis: up
+  row_to_y: "y = height - 1 - row"
+
+legend:
+  "#": wall
+  "=": free           # main corridor (two lanes)
+  ".": free           # short aisle between shelves (one lane)
+  "S": shelf_slot
+  "P": pickup
+  "D": delivery_door
+  "K": parking
+  "C": charger
+  "X": keepout
+
+# 16 x 10 m. Pickup and door on opposite short walls.
+# Shelf rows run across the pickup-door line; short aisles open at both ends.
+# Middle column of shelves is reachable from both sides.
+# Parking (top) and chargers (bottom) sit in their own row along each long wall,
+# so the main corridors stay two lanes. X = customer waiting area next to the door;
+# the door side has one extra column so the corridor stays two lanes beside it.
+grid: |
+  ################
+  #SS###KKK####SS#
+  #==============#
+  #==============#
+  P==.SS.S.SS.===D
+  #==.SS.S.SS.==X#
+  #==============#
+  #==============#
+  #SS####CC####SS#
+  ################
+
+# Two levels per slot, each level reachable on its own; one box per level.
+# 18 slots x 2 levels = 36 boxes. Design scenario: generator defaults except
+# late_wait_s = [60, 3600] -> expected peak ~25 boxes on shelves (~70% full).
+shelf_levels: 2
+
+# A real dispatch area has limited space. Expected peak ~6 boxes, so 8 is rarely reached.
+# Behaviour when full is defined in the env (B8), not here.
+delivery_door_capacity: 8
+
+# null = unlimited. Box arrival times are fixed by the scenario (data contract),
+# so the line cannot be stopped. Queue length is measured as backlog (B13).
+pickup_queue_capacity: null
+
+# Labels for analysis only (e.g. where the policy stored which boxes).
+# Sections never restrict any decision.
+sections:
+  - name: near_pickup
+    x_min: 0
+    x_max: 5
+  - name: middle
+    x_min: 6
+    x_max: 8
+  - name: near_door
+    x_min: 9
+    x_max: 15
