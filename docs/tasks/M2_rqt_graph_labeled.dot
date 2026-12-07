@@ -1,0 +1,166 @@
+// Labeled version of docs/tasks/M2_rqt_graph.dot (TurtleBot 4 depot sim, Nav2 + AMCL).
+// Same nodes/topics/edges as the rqt_graph export, minus the transform_listener_impl_* helper nodes.
+// Dashed edge = not in the rqt export (hidden by the filter), verified with `ros2 topic info -v`.
+// Red dotted edge = registered publisher that sends no messages (odom_base_tf_bridge).
+// Render from docs/tasks/: dot -Tsvg M2_rqt_graph_labeled.dot -o M2_rqt_graph_labeled.svg
+//                          dot -Tpng -Gdpi=110 M2_rqt_graph_labeled.dot -o M2_rqt_graph_labeled.png
+digraph M2_nav2_labeled {
+  graph [rankdir=LR, compound=true, newrank=true, nodesep=0.25, ranksep=0.55,
+         fontname="Helvetica", fontsize=12, label=<<b>TurtleBot 4 depot sim: Nav2 data flow (task M2)</b>>,
+         labelloc=t, fontsize=18];
+  node  [fontname="Helvetica", fontsize=11];
+  edge  [fontname="Helvetica", fontsize=9, color="#555555"];
+
+  // ---------- a) Localization ----------
+  subgraph cluster_loc {
+    label=<<b>a) Localization</b><br/><font point-size="10">AMCL matches /scan to /map, publishes map &#8594; odom</font>>;
+    style="rounded,filled"; fillcolor="#E3F2FD"; color="#1E88E5";
+    map_server   [label="/map_server", shape=ellipse, style=filled, fillcolor="#90CAF9"];
+    amcl         [label="/amcl", shape=ellipse, style=filled, fillcolor="#90CAF9"];
+    t_map        [label="/map", shape=box, style=filled, fillcolor=white];
+    t_scan       [label="/scan", shape=box, style=filled, fillcolor=white];
+    t_initialpose[label="/initialpose", shape=box, style=filled, fillcolor=white];
+    t_particle   [label="/particle_cloud", shape=box, style=filled, fillcolor=white];
+  }
+
+  // ---------- b) Planning ----------
+  subgraph cluster_plan {
+    label=<<b>b) Planning</b><br/><font point-size="10">bt_navigator runs the behavior tree; planner_server computes the global path</font>>;
+    style="rounded,filled"; fillcolor="#E8F5E9"; color="#43A047";
+    bt_navigator   [label="/bt_navigator", shape=ellipse, style=filled, fillcolor="#A5D6A7"];
+    planner_server [label="/planner_server", shape=ellipse, style=filled, fillcolor="#A5D6A7"];
+    t_plan         [label="/plan", shape=box, style=filled, fillcolor=white];
+    subgraph cluster_a_ntp  { label="/navigate_to_pose (action)"; style="rounded,dashed"; color="#43A047";
+      ntp_fb [label="feedback", shape=box, style=filled, fillcolor=white]; ntp_st [label="status", shape=box, style=filled, fillcolor=white]; }
+    subgraph cluster_a_ntps { label="/navigate_through_poses (action)"; style="rounded,dashed"; color="#43A047";
+      ntps_fb [label="feedback", shape=box, style=filled, fillcolor=white]; ntps_st [label="status", shape=box, style=filled, fillcolor=white]; }
+    subgraph cluster_a_cptp { label="/compute_path_to_pose (action)"; style="rounded,dashed"; color="#43A047";
+      cptp_fb [label="feedback", shape=box, style=filled, fillcolor=white]; cptp_st [label="status", shape=box, style=filled, fillcolor=white]; }
+    subgraph cluster_a_cpthp { label="/compute_path_through_poses (action)"; style="rounded,dashed"; color="#43A047";
+      cpthp_fb [label="feedback", shape=box, style=filled, fillcolor=white]; cpthp_st [label="status", shape=box, style=filled, fillcolor=white]; }
+  }
+
+  // ---------- c) Velocity chain ----------
+  subgraph cluster_vel {
+    label=<<b>c) Velocity chain</b><br/><font point-size="10">controller &#8594; smoother (limits acceleration) &#8594; collision monitor (emergency brake, uses /scan)</font>>;
+    style="rounded,filled"; fillcolor="#FFF3E0"; color="#FB8C00";
+    controller_server  [label="/controller_server", shape=ellipse, style=filled, fillcolor="#FFCC80"];
+    velocity_smoother  [label="/velocity_smoother\n(limits acceleration)", shape=ellipse, style=filled, fillcolor="#FFCC80"];
+    collision_monitor  [label="/collision_monitor\n(emergency brake)", shape=ellipse, style=filled, fillcolor="#FFCC80"];
+    t_cmd_vel_nav      [label="/cmd_vel_nav", shape=box, style=filled, fillcolor=white];
+    t_cmd_vel_smoothed [label="/cmd_vel_smoothed", shape=box, style=filled, fillcolor=white];
+    t_cmd_vel          [label="/cmd_vel", shape=box, style=filled, fillcolor=white];
+    t_speed_limit      [label="/speed_limit", shape=box, style=filled, fillcolor=white];
+    t_footprint        [label="/local_costmap/published_footprint", shape=box, style=filled, fillcolor=white];
+    subgraph cluster_a_fp { label="/follow_path (action)"; style="rounded,dashed"; color="#FB8C00";
+      fp_fb [label="feedback", shape=box, style=filled, fillcolor=white]; fp_st [label="status", shape=box, style=filled, fillcolor=white]; }
+  }
+
+  // ---------- d) Wheels ----------
+  subgraph cluster_wheels {
+    label=<<b>d) Wheels</b><br/><font point-size="10">Create 3 motion_control &#8594; ros2_control diff drive; wheel odometry back to Nav2</font>>;
+    style="rounded,filled"; fillcolor="#F3E5F5"; color="#8E24AA";
+    motion_control       [label="/motion_control\n(its cmd_vel edges hidden by rqt filter)", shape=ellipse, style=filled, fillcolor="#CE93D8"];
+    diffdrive_controller [label="/diffdrive_controller", shape=ellipse, style=filled, fillcolor="#CE93D8"];
+    t_dd_cmd_vel         [label="/diffdrive_controller/cmd_vel", shape=box, style=filled, fillcolor=white];
+    t_odom               [label="/odom", shape=box, style=filled, fillcolor=white];
+  }
+
+  // ---------- e) TF ----------
+  subgraph cluster_tf {
+    label=<<b>e) TF</b><br/><font point-size="10">one box for /tf and /tf_static (as grouped by rqt_graph); edge label = transform published</font>>;
+    style="rounded,filled"; fillcolor="#FFFDE7"; color="#F9A825"; labelloc=b;
+    t_tf [label="/tf + /tf_static", shape=box3d, style=filled, fillcolor="#FFF59D"];
+    robot_state_publisher [label="/robot_state_publisher", shape=ellipse, style=filled, fillcolor="#FFF59D"];
+    dock_state_publisher  [label="/dock_state_publisher", shape=ellipse, style=filled, fillcolor="#FFF59D"];
+    odom_base_tf_bridge   [label="/odom_base_tf_bridge", shape=ellipse, style=filled, fillcolor="#FFF59D"];
+    rplidar_stf           [label="/rplidar_stf", shape=ellipse, style=filled, fillcolor="#FFF59D"];
+    camera_stf            [label="/camera_stf", shape=ellipse, style=filled, fillcolor="#FFF59D"];
+    tf_odom_std_dock      [label="/tf_odom_std_dock_link_publisher", shape=ellipse, style=filled, fillcolor="#FFF59D"];
+    t_joint_states        [label="/joint_states", shape=box, style=filled, fillcolor=white];
+    t_robot_description   [label="/robot_description", shape=box, style=filled, fillcolor=white];
+  }
+
+  // ---------- other Nav2 servers (in this graph they only read TF) ----------
+  subgraph cluster_other {
+    label=<<b>Other Nav2 servers</b><br/><font point-size="10">only TF reads are visible in this filtered graph</font>>;
+    style="rounded,filled"; fillcolor="#F5F5F5"; color="#9E9E9E";
+    smoother_server [label="/smoother_server", shape=ellipse, style=filled, fillcolor="#E0E0E0"];
+    route_server    [label="/route_server", shape=ellipse, style=filled, fillcolor="#E0E0E0"];
+    behavior_server [label="/behavior_server", shape=ellipse, style=filled, fillcolor="#E0E0E0"];
+    docking_server  [label="/docking_server", shape=ellipse, style=filled, fillcolor="#E0E0E0"];
+  }
+
+  // ---------- Legend ----------
+  subgraph cluster_legend {
+    label=<<b>Legend</b>>; style="rounded"; color="#9E9E9E"; fontsize=11;
+    lg_node  [label="node", shape=ellipse];
+    lg_topic [label="topic", shape=box];
+    subgraph cluster_lg_action { label="action"; style="rounded,dashed"; color="#757575"; fontsize=10;
+      lg_a1 [label="feedback", shape=box, fontsize=9]; lg_a2 [label="status", shape=box, fontsize=9]; }
+    lg_a [label="", shape=point, width=0.05]; lg_b [label="", shape=point, width=0.05];
+    lg_c [label="", shape=point, width=0.05]; lg_d [label="", shape=point, width=0.05];
+    lg_node -> lg_topic [label="publishes", fontsize=8];
+    lg_a -> lg_b [style=dashed, label="not in rqt export,\nverified with ros2 topic info", fontsize=8];
+    lg_c -> lg_d [style=dotted, color="#C62828", fontcolor="#C62828", label="registered publisher,\nsends no messages", fontsize=8];
+    lg_topic -> lg_a1 [style=invis]; lg_topic -> lg_a2 [style=invis]; lg_node -> lg_a [style=invis]; lg_node -> lg_c [style=invis];
+  }
+
+  // ===== edges (from the rqt export) =====
+  // Localization
+  map_server -> t_map;
+  t_map -> amcl;
+  t_scan -> amcl;
+  t_initialpose -> amcl;
+  amcl -> t_particle;
+  t_tf -> amcl [color="#BDBDBD", arrowsize=0.6];
+
+  // Planning
+  planner_server -> t_plan;
+  planner_server -> cptp_fb;  planner_server -> cptp_st;
+  planner_server -> cpthp_fb; planner_server -> cpthp_st;
+  bt_navigator -> ntp_fb;  bt_navigator -> ntp_st;
+  bt_navigator -> ntps_fb; bt_navigator -> ntps_st;
+  ntp_fb -> bt_navigator [color="#BDBDBD", arrowsize=0.6];
+  ntp_st -> bt_navigator [color="#BDBDBD", arrowsize=0.6];
+  t_odom -> bt_navigator;
+  t_tf -> bt_navigator [color="#BDBDBD", arrowsize=0.6];
+
+  // Velocity chain
+  controller_server -> t_cmd_vel_nav [color="#E65100", penwidth=2];
+  t_cmd_vel_nav -> velocity_smoother [color="#E65100", penwidth=2];
+  velocity_smoother -> t_cmd_vel_smoothed [color="#E65100", penwidth=2];
+  t_cmd_vel_smoothed -> collision_monitor [color="#E65100", penwidth=2];
+  collision_monitor -> t_cmd_vel [color="#E65100", penwidth=2];
+  t_scan -> collision_monitor;
+  t_footprint -> collision_monitor;
+  t_speed_limit -> controller_server;
+  controller_server -> fp_fb; controller_server -> fp_st;
+  t_tf -> collision_monitor [color="#BDBDBD", arrowsize=0.6];
+
+  // Wheels (dashed = added, verified with ros2 topic info)
+  t_cmd_vel -> motion_control [style=dashed, color="#E65100", penwidth=2];
+  motion_control -> t_dd_cmd_vel [style=dashed, color="#6A1B9A", penwidth=2];
+  t_dd_cmd_vel -> diffdrive_controller [color="#6A1B9A", penwidth=2];
+  diffdrive_controller -> t_odom [color="#6A1B9A", penwidth=2];
+  t_odom -> controller_server [color="#6A1B9A", penwidth=2];
+  t_tf -> motion_control [color="#BDBDBD", arrowsize=0.6];
+
+  // TF publishers (label = transform actually seen on /tf or /tf_static)
+  diffdrive_controller -> t_tf [label="/tf: odom → base_link (62 Hz)", color="#F57F17", penwidth=2];
+  amcl -> t_tf [label="/tf: map → odom", color="#F57F17", penwidth=2];
+  robot_state_publisher -> t_tf [label="/tf: base_link → wheel_drop_*, wheel_drop_* → *_wheel\n/tf_static: base_link → sensors, shell, camera links"];
+  dock_state_publisher -> t_tf [label="/tf_static: std_dock_link → buoys, halo_link"];
+  odom_base_tf_bridge -> t_tf [label="/tf: intended odom → base_link from Gazebo;\nsends nothing (no Gazebo publisher)", style=dotted, penwidth=1.5, color="#C62828", fontcolor="#C62828"];
+  rplidar_stf -> t_tf [label="/tf_static: rplidar_link → turtlebot4/rplidar_link/rplidar"];
+  camera_stf -> t_tf [label="/tf_static: oakd_rgb_camera_optical_frame →\nturtlebot4/oakd_rgb_camera_frame/rgbd_camera"];
+  tf_odom_std_dock -> t_tf [label="/tf_static: odom → std_dock_link"];
+  t_joint_states -> robot_state_publisher;
+  robot_state_publisher -> t_robot_description;
+
+  // TF readers among the other servers
+  t_tf -> smoother_server [color="#BDBDBD", arrowsize=0.6];
+  t_tf -> route_server    [color="#BDBDBD", arrowsize=0.6];
+  t_tf -> behavior_server [color="#BDBDBD", arrowsize=0.6];
+  t_tf -> docking_server  [color="#BDBDBD", arrowsize=0.6];
+}

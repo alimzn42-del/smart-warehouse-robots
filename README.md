@@ -45,6 +45,8 @@ smart-warehouse-robots/
 │   ├── models/                  Final trained model only (tracked)
 │   └── outputs/                 Checkpoints, logs, plots (ignored)
 ├── shared/                      Files read by both ROS and AI: layout_spec.yaml (M3), data_contract.md (B3), robot params incl. battery numbers (separate file), order generator (A4)
+├── scripts/                     Helper scripts (not ROS packages)
+│   └── sim/                     TurtleBot 4 depot sim: staggered start, TF rate check
 └── docs/                        Report, presentation, video, extra docs
 ```
 
@@ -94,6 +96,16 @@ colcon build --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3
 This only affects this workspace (the setting is saved in its `build/` folder), not other colcon workspaces on your machine. If you delete `build/`, you need the option again.
 
 If it still fails, delete `build/`, `install/`, and `log/` in `ros2_ws` and run the same command again.
+
+### TurtleBot 4 sim never reaches "Navigation: active" (WSL)
+
+Starting the whole sim, localization and Nav2 in one launch can block on a lost service reply (no map in RViz, no `odom -> base_link`). Start it in stages instead:
+
+```bash
+scripts/sim/start_tb4_depot_sim.sh
+```
+
+Cause, manual steps and clean-up: [docs/tasks/M2_tb4_sim_fix_notes.md](docs/tasks/M2_tb4_sim_fix_notes.md).
 
 ## Running
 
