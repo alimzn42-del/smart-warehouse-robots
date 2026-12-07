@@ -375,3 +375,6 @@ r_t = - sum over seconds s in (decision t, decision t+1) of
 
 So `-r_t` is the weighted waiting time in minutes. The upper shelf level has no
 separate penalty: it takes 10 s longer to handle, which shows up as waiting.
+
+Grid env v2 (M13, 3 robots) uses the same reward; one step there is one decision
+(storage or door box).

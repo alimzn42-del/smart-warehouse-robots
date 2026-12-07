@@ -121,8 +121,10 @@ From the repo root:
 ```
 python -m ai.tests.test_env_v2
 ```
-It checks the spaces, `action_cells`, and five random days with `retrieval_policy: rl`
-and five with `rule`. It ends with `all checks passed`.
+It checks the spaces, `action_cells`, Gymnasium's `check_env` (through a wrapper that
+replaces masked actions), config checks, v1's full-warehouse scenario (no deadlock) and
+five random days with `retrieval_policy: rl` and five with `rule`.
+It ends with `all checks passed`.
 
 ## Decisions (D3)
 - Storage: robot + slot level.
@@ -136,6 +138,8 @@ and five with `rule`. It ends with `all checks passed`.
 `a = robot * 37 + k`; `k < 36` is a slot level (slot `k // 2`, level `k % 2`);
 `k = 36` is the pickup point (direct-delivery boxes only).
 Valid actions are in `info["action_mask"]`; all zeros once the episode has ended.
+The mask is required: a door decision allows only one action per robot, and a masked
+action raises `ValueError`. So `action_space.sample()` without the mask fails.
 
 `env.action_cells`: array `(111, 3)` = `(q_channel, y, x)` of each action in a fully
 convolutional Q-map with `n_q_channels = robots * levels = 6` channels (D5).
@@ -148,9 +152,12 @@ boxes_waiting, customers_waiting, door_decision.
 
 - battery: 1.0 placeholder until A5.
 - busy: estimated seconds until the robot is free (current plan + queued tasks;
-  future waits unknown) / the longest single task, computed from the layout.
+  future waits unknown) / (`observation.busy_scale_tasks` x the longest single task,
+  computed from the layout), clipped to 1. With 8 (the config value) a robot with a
+  long queue still differs from a robot with one task; how 8 was chosen is in the config.
 
 ## Robots
+- `robots.count` must not exceed the parking cells of the layout (one start cell each).
 - Each robot has a FIFO task queue. A busy robot may be chosen; there is no queue
   limit (the reward punishes delays).
 - Congestion: pickup, door and each slot access cell are locked while a robot works

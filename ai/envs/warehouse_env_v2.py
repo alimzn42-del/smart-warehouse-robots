@@ -67,6 +67,9 @@ def load_config(path=DEFAULT_CONFIG_PATH):
     battery = robots["battery_placeholder"]
     if not _is_num(battery) or not 0.0 <= battery <= 1.0:
         raise ValueError(f"robots.battery_placeholder must be in [0, 1], got {battery!r}")
+    scale = cfg["observation"]["busy_scale_tasks"]
+    if not _is_int(scale) or scale < 1:
+        raise ValueError(f"observation.busy_scale_tasks must be an int >= 1, got {scale!r}")
     if cfg.get("retrieval_policy") not in RETRIEVAL_POLICIES:
         raise ValueError(f"retrieval_policy must be one of {sorted(RETRIEVAL_POLICIES)}, "
                          f"got {cfg.get('retrieval_policy')!r}")
@@ -111,6 +114,9 @@ class WarehouseEnvV2(gym.Env):
                 raise ValueError(f"layout has no {name} cell")
 
         self.n_robots = self.cfg["robots"]["count"]
+        if self.n_robots > len(lay.cells["parking"]):
+            raise ValueError(f"robots.count is {self.n_robots}, the layout has only "
+                             f"{len(lay.cells['parking'])} parking cells (one start cell per robot)")
         self.rule_retrieval = self.cfg["retrieval_policy"] == "rule"
         self.slots = sorted(lay.cells["shelf_slot"])
         self.n_slot_levels = len(self.slots) * self.levels
@@ -128,7 +134,8 @@ class WarehouseEnvV2(gym.Env):
         self.boxes_waiting_norm = self.n_slot_levels
         self.customers_waiting_norm = lay.delivery_door_capacity
         self._path_cache = {}
-        self.busy_norm_s = self._longest_task_s()
+        # Busy scale: several tasks, so a robot with a long queue still differs from one task.
+        self.busy_norm_s = self._longest_task_s() * self.cfg["observation"]["busy_scale_tasks"]
 
         # Channels: 4 static, 3 per robot, one per level, same order, 4 numbers, decision type.
         per_robot_channels = []
@@ -261,7 +268,7 @@ class WarehouseEnvV2(gym.Env):
         return dist
 
     def _longest_task_s(self):
-        """Longest possible single task, from the farthest cell: scale of the busy channels."""
+        """Longest possible single task, from the farthest cell: unit of the busy scale."""
         t = self.cfg["time"]
         move = t["move_cell_s"]
         hmax = max(t["shelf_handling_s"])
@@ -320,14 +327,11 @@ class WarehouseEnvV2(gym.Env):
         self.locks = {}            # work cell -> robot holding it
         self.park_owner = {}       # parking cell -> robot that reserved it
         self.robots = []
-        for r in range(self.n_robots):
-            cell = self.parking_cells[r % len(self.parking_cells)]
-            robot = {"pos": cell, "plan": deque(), "queue": deque(),
-                     "parking": False, "park_cell": None, "wait_s": 0}
-            if cell not in self.park_owner:
-                self.park_owner[cell] = r
-                robot["park_cell"] = cell
-            self.robots.append(robot)
+        for r in range(self.n_robots):              # one parking cell each (checked in __init__)
+            cell = self.parking_cells[r]
+            self.park_owner[cell] = r
+            self.robots.append({"pos": cell, "plan": deque(), "queue": deque(),
+                                "parking": False, "park_cell": cell, "wait_s": 0})
 
         status, _ = self._run_until_decision()
         self._done = status != "decision"

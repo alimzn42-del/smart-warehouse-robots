@@ -9,6 +9,11 @@ robots:
   count: 3                    # robots in the warehouse (D12)
   battery_placeholder: 1.0    # battery channel value until A5 adds real batteries
 
+observation:
+  busy_scale_tasks: 8         # busy channel = seconds until free / (this x longest single task),
+                              # clipped to 1. Random policy, seeds 0-19, both retrieval policies:
+                              # most queued work seen = 6.2 longest tasks (99th percentile 4.0).
+
 retrieval_policy: rl          # rl: the agent picks the robot for each door box
                               # rule: the first idle robot takes it, like v1
 

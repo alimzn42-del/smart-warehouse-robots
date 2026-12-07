@@ -6,24 +6,46 @@ or with pytest:
     pytest ai/tests/test_env_v2.py
 """
 import tempfile
+import warnings
 from pathlib import Path
 
+import gymnasium as gym
 import numpy as np
 import yaml
+from gymnasium.utils.env_checker import check_env
 
 from ai.envs.warehouse_env_v2 import DEFAULT_CONFIG_PATH, WarehouseEnvV2
+from ai.tests.test_env_v1 import full_warehouse_scenario
 
 SEEDS = range(5)
 
 
-def _env(retrieval_policy="rl"):
-    """Env with the default config, except the retrieval policy."""
+def _env(retrieval_policy="rl", **changes):
+    """Env with the default config, except the retrieval policy and `changes`.
+
+    changes: section=dict of keys to override, e.g. robots={"count": 4}.
+    """
     with open(DEFAULT_CONFIG_PATH, encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
     cfg["retrieval_policy"] = retrieval_policy
-    tmp = Path(tempfile.mkdtemp()) / "env_v2.yaml"
-    tmp.write_text(yaml.safe_dump(cfg), encoding="utf-8")
-    return WarehouseEnvV2(config_path=tmp)
+    for section, values in changes.items():
+        cfg[section].update(values)
+    with tempfile.TemporaryDirectory() as folder:     # the env reads the file in __init__
+        path = Path(folder) / "env_v2.yaml"
+        path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+        return WarehouseEnvV2(config_path=path)
+
+
+class _MaskedActions(gym.ActionWrapper):
+    """For check_env only: it samples the whole action space, the env needs the mask.
+
+    An action outside the mask is replaced by the first allowed one. Agents must use
+    info["action_mask"] themselves: the env raises ValueError on a masked action.
+    """
+
+    def action(self, action):
+        mask = self.env.unwrapped.action_mask()
+        return action if mask[action] else int(np.flatnonzero(mask)[0])
 
 
 def _check_state(env):
@@ -80,6 +102,53 @@ def test_action_cells_point_at_the_right_cell():
             assert (x, y) == (sx, sy) and q == robot * env.levels + level
 
 
+def test_gymnasium_check_env():
+    for policy in ("rl", "rule"):
+        with warnings.catch_warnings():     # the mask wrapper is on purpose (see _MaskedActions)
+            warnings.filterwarnings("ignore", message=".*different from the unwrapped version.*")
+            check_env(_MaskedActions(_env(policy)), skip_render_check=True)
+
+
+def test_masked_action_raises():
+    env = _env()
+    obs, info = env.reset(seed=0)
+    bad = int(np.flatnonzero(info["action_mask"] == 0)[0])
+    try:
+        env.step(bad)
+    except ValueError:
+        return
+    raise AssertionError("a masked action was accepted")
+
+
+def test_full_warehouse_no_deadlock():
+    """v1's scenario that fills all 36 slot levels: every order must be handed over."""
+    for policy in ("rl", "rule"):
+        env = _env(policy)
+        obs, info = env.reset(options={"scenario": full_warehouse_scenario()})
+        last_level_filled, done = False, False
+        while not done:
+            allowed = np.flatnonzero(info["action_mask"])
+            if info["decision"] == "store":
+                last_level_filled |= int(info["action_mask"][:env.n_slot_levels].sum()) == 1
+            obs, reward, terminated, truncated, info = env.step(int(allowed[0]))
+            done = terminated or truncated
+        print(f"{policy:4s} full warehouse: terminated={terminated} time={info['time_s']}s "
+              f"delivered={info['orders_delivered']}/{info['orders_total']}")
+        assert last_level_filled, "the scenario must fill all slot levels"
+        assert terminated and info["orders_delivered"] == info["orders_total"]
+
+
+def test_config_checks():
+    """More robots than parking cells, or a bad busy scale, is refused."""
+    for changes in ({"robots": {"count": 4}}, {"observation": {"busy_scale_tasks": 0}},
+                    {"observation": {"busy_scale_tasks": True}}):
+        try:
+            _env(**changes)
+        except ValueError:
+            continue
+        raise AssertionError(f"config change {changes} was accepted")
+
+
 def test_full_episodes():
     for policy in ("rl", "rule"):
         env = _env(policy)
@@ -97,5 +166,10 @@ def test_full_episodes():
 if __name__ == "__main__":
     test_spaces()
     test_action_cells_point_at_the_right_cell()
+    test_gymnasium_check_env()
+    print("check_env passed (rl and rule)")
+    test_masked_action_raises()
+    test_config_checks()
+    test_full_warehouse_no_deadlock()
     test_full_episodes()
     print("all checks passed")
