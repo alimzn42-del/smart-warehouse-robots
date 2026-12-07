@@ -431,6 +431,16 @@
       <pose>14.5 8.5 0 0 0 0</pose>
     </include>
     <include>
+      <uri>model://edge_gate</uri>
+      <name>gate_0_5</name>
+      <pose>0.025 5.5 0 0 0 0</pose>
+    </include>
+    <include>
+      <uri>model://edge_gate</uri>
+      <name>gate_15_5</name>
+      <pose>15.975 5.5 0 0 0 0</pose>
+    </include>
+    <include>
       <uri>model://keepout_marker</uri>
       <name>keepout_14_4</name>
       <pose>14.5 4.5 0 0 0 0</pose>
@@ -459,6 +469,16 @@
       <uri>model://door_marker</uri>
       <name>door_15_5</name>
       <pose>15.5 5.5 0 0 0 0</pose>
+    </include>
+    <include>
+      <uri>model://charger_marker</uri>
+      <name>charger_7_1</name>
+      <pose>7.5 1.5 0 0 0 0</pose>
+    </include>
+    <include>
+      <uri>model://charger_marker</uri>
+      <name>charger_8_1</name>
+      <pose>8.5 1.5 0 0 0 0</pose>
     </include>
   </world>
 </sdf>

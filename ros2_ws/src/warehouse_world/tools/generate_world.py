@@ -4,6 +4,7 @@ The layout is read only through shared/layout/loader.py. This script writes:
   worlds/warehouse.sdf
   models/wall_block/model.config and model.sdf
   models/shelf/model.config and model.sdf
+  models/edge_gate/model.config and model.sdf
   models/*_marker/model.config and model.sdf
 Same spec + same settings below -> byte-identical files.
 
@@ -26,6 +27,9 @@ WALL_HEIGHT_M = 2.0
 LEVEL_HEIGHT_M = 0.6           # distance between two boards (one level)
 BOARD_THICKNESS_M = 0.04
 POST_SIZE_M = 0.05
+PANEL_THICKNESS_M = 0.02       # closed sides of the lowest level, so the lidar sees a solid shelf
+GATE_THICKNESS_M = 0.05        # closes the pickup and door openings on the outer edge of the cell
+GATE_HEIGHT_M = 0.5            # above the TB4 lidar, below a person's hip
 SHELF_FOOTPRINT_RATIO = 0.8    # shelf size as a share of the cell; also widens the one-cell aisles
 
 WALL_COLOR = (0.35, 0.35, 0.35)
@@ -38,6 +42,8 @@ KEEPOUT_COLOR = (0.8, 0.1, 0.1)    # Red
 PARKING_COLOR = (0.2, 0.2, 0.2)    # Dark grey
 PICKUP_COLOR = (0.1, 0.7, 0.1)     # Green
 DOOR_COLOR = (0.1, 0.2, 0.8)       # Blue
+CHARGER_COLOR = (0.9, 0.7, 0.1)    # Yellow
+GATE_COLOR = (0.9, 0.9, 0.9)
 
 # Physics and systems copied from nav2_minimal_tb4_sim/worlds/depot.sdf (the world that works on our machines).
 PHYSICS = """    <physics name="1ms" type="ode">
@@ -110,21 +116,61 @@ def wall_block(layout):
     ])
 
 
+def solid_part(name, sx, sy, sz, cz, cx=0.0, cy=0.0):
+    """The same box as a collision and as a visual. The Gazebo lidar (gpu_lidar) sees only visuals,
+    the physics sees only collisions, so an obstacle needs both."""
+    return [box_part("collision", f"{name}_collision", sx, sy, sz, cz, None, cx, cy),
+            box_part("visual", name, sx, sy, sz, cz, SHELF_COLOR, cx, cy)]
+
+
 def shelf(layout):
-    """An open rack: 4 thin posts and thin boards. One invisible box gives it a solid collision."""
+    """A rack: 4 posts, one board under each level and one on top, and closed sides on the lowest
+    level. The sides make the shelf a solid square for the lidar (so SLAM and Nav2 see an obstacle,
+    not four posts) and for the robot; the inside stays empty so a box can rest on each board."""
     side = layout.cell_size * SHELF_FOOTPRINT_RATIO
     total = layout.shelf_levels * LEVEL_HEIGHT_M
-    parts = [box_part("collision", "body_collision", side, side, total, total / 2)]
+    parts = []
     offset = side / 2 - POST_SIZE_M / 2
     corners = ((-offset, -offset), (offset, -offset), (-offset, offset), (offset, offset))
     for i, (px, py) in enumerate(corners, start=1):
-        parts.append(box_part("visual", f"post_{i}", POST_SIZE_M, POST_SIZE_M, total, total / 2,
-                              SHELF_COLOR, px, py))
+        parts += solid_part(f"post_{i}", POST_SIZE_M, POST_SIZE_M, total, total / 2, px, py)
     for level in range(layout.shelf_levels + 1):      # one board under each level and one on top
         z = min(level * LEVEL_HEIGHT_M + BOARD_THICKNESS_M / 2, total - BOARD_THICKNESS_M / 2)
-        parts.append(box_part("visual", f"board_{level + 1}", side, side, BOARD_THICKNESS_M, z,
-                              SHELF_COLOR))
+        parts += solid_part(f"board_{level + 1}", side, side, BOARD_THICKNESS_M, z)
+    p = side / 2 - PANEL_THICKNESS_M / 2
+    for i, (sx, sy, px, py) in enumerate(((side, PANEL_THICKNESS_M, 0, -p), (side, PANEL_THICKNESS_M, 0, p),
+                                          (PANEL_THICKNESS_M, side, -p, 0), (PANEL_THICKNESS_M, side, p, 0)),
+                                         start=1):
+        parts += solid_part(f"panel_{i}", sx, sy, LEVEL_HEIGHT_M, LEVEL_HEIGHT_M / 2, px, py)
     return model_sdf("shelf", parts)
+
+
+def edge_gate(layout):
+    """A low barrier one cell long, lying along y. Closes an opening in the outer wall."""
+    c = layout.cell_size
+    return model_sdf("edge_gate", [
+        box_part("collision", "collision", GATE_THICKNESS_M, c, GATE_HEIGHT_M, GATE_HEIGHT_M / 2),
+        box_part("visual", "visual", GATE_THICKNESS_M, c, GATE_HEIGHT_M, GATE_HEIGHT_M / 2, GATE_COLOR),
+    ])
+
+
+def gate_poses(layout):
+    """For each pickup or door cell on the grid border: (x, y, gate x m, gate y m, yaw).
+    The gate stands inside the cell on its outer edge, so the map has no obstacle at a negative
+    coordinate and the cell centre stays reachable."""
+    c, t = layout.cell_size, GATE_THICKNESS_M
+    gates = []
+    for cell_type in ("pickup", "delivery_door"):
+        for x, y in sorted(layout.cells.get(cell_type, []), key=lambda cell: (cell[1], cell[0])):
+            if x == 0:
+                gates.append((x, y, x * c + t / 2, (y + 0.5) * c, 0.0))
+            elif x == layout.width - 1:
+                gates.append((x, y, (x + 1) * c - t / 2, (y + 0.5) * c, 0.0))
+            elif y == 0:
+                gates.append((x, y, (x + 0.5) * c, y * c + t / 2, 1.5708))
+            elif y == layout.height - 1:
+                gates.append((x, y, (x + 0.5) * c, (y + 1) * c - t / 2, 1.5708))
+    return gates
 
 
 def floor_marker(name, color, size):
@@ -142,9 +188,9 @@ def floor_marker(name, color, size):
 """
 
 
-def include(model, name, x, y):
+def include(model, name, x, y, yaw=0.0):
     return (f"    <include>\n      <uri>model://{model}</uri>\n      <name>{name}</name>\n"
-            f"      <pose>{fmt(x)} {fmt(y)} 0 0 0 0</pose>\n    </include>")
+            f"      <pose>{fmt(x)} {fmt(y)} 0 0 0 {fmt(yaw)}</pose>\n    </include>")
 
 
 def world(layout):
@@ -161,12 +207,17 @@ def world(layout):
             px, py = layout.cell_center_m(x, y)
             includes.append(include(model, f"{prefix}_{x}_{y}", px, py))
 
-    # 2. Floor Markers for B5
+    # 2. Gates that close the pickup and door openings in the outer wall
+    for x, y, gx, gy, yaw in gate_poses(layout):
+        includes.append(include("edge_gate", f"gate_{x}_{y}", gx, gy, yaw))
+
+    # 3. Floor Markers for B5
     markers = [
         ("keepout_marker", "keepout", "keepout"),
         ("parking_marker", "parking", "parking"),
         ("pickup_marker", "pickup", "pickup"),
-        ("door_marker", "door", "delivery_door")
+        ("door_marker", "door", "delivery_door"),
+        ("charger_marker", "charger", "charger"),
     ]
     for model, prefix, cell_type in markers:
         if cell_type in layout.cells:
@@ -214,6 +265,8 @@ def build_files(layout):
         models / "wall_block" / "model.config": model_config("wall_block", "One wall cell, a solid box the size of a grid cell."),
         models / "shelf" / "model.sdf": shelf(layout),
         models / "shelf" / "model.config": model_config("shelf", "One shelf slot with shelf_levels stacked levels."),
+        models / "edge_gate" / "model.sdf": edge_gate(layout),
+        models / "edge_gate" / "model.config": model_config("edge_gate", "Low barrier that closes the pickup or door opening in the outer wall."),
         
         # Floor Markers (Visual Only)
         models / "keepout_marker" / "model.sdf": floor_marker("keepout_marker", KEEPOUT_COLOR, layout.cell_size),
@@ -227,6 +280,9 @@ def build_files(layout):
         
         models / "door_marker" / "model.sdf": floor_marker("door_marker", DOOR_COLOR, layout.cell_size),
         models / "door_marker" / "model.config": model_config("door_marker", "Blue floor marker for delivery door."),
+
+        models / "charger_marker" / "model.sdf": floor_marker("charger_marker", CHARGER_COLOR, layout.cell_size),
+        models / "charger_marker" / "model.config": model_config("charger_marker", "Yellow floor marker for charger."),
     }
 
 
