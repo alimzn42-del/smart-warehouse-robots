@@ -110,3 +110,54 @@ penalty of its own: it takes longer to handle, and that time shows up as waiting
   `step` raises until the next successful `reset`.
 - No battery (A5), no congestion (one robot), no render (M9).
 - Waiting before the first decision of a day is not counted in any reward.
+
+# Grid env v2 (M13)
+
+Same warehouse with **3 robots** (`robots.count` in `ai/configs/env_v2.yaml`).
+v1 above is untouched. Class `WarehouseEnvV2` in `ai/envs/warehouse_env_v2.py`.
+
+## Run the checks
+From the repo root:
+```
+python -m ai.tests.test_env_v2
+```
+It checks the spaces, `action_cells`, and five random days with `retrieval_policy: rl`
+and five with `rule`. It ends with `all checks passed`.
+
+## Decisions (D3)
+- Storage: robot + slot level.
+- Door box (retrieval or direct delivery): robot. Asked only when
+  `retrieval_policy: rl`. With `rule` the first idle robot takes door boxes, like v1.
+- If both are due in the same second, the door decision is asked first.
+  `info["decision"]` says which one (`"store"` or `"door"`).
+
+## Action
+`Discrete(111)`: each robot has 36 slot levels + 1 pickup action = 37.
+`a = robot * 37 + k`; `k < 36` is a slot level (slot `k // 2`, level `k % 2`);
+`k = 36` is the pickup point (direct-delivery boxes only).
+Valid actions are in `info["action_mask"]`; all zeros once the episode has ended.
+
+`env.action_cells`: array `(111, 3)` = `(q_channel, y, x)` of each action in a fully
+convolutional Q-map with `n_q_channels = robots * levels = 6` channels (D5).
+
+## Observation
+`Box(0, 1, shape=(21, 10, 16), float32)`, channels first:
+blocked, shelf, pickup, door; per robot: position, battery, busy;
+level_0_full, level_1_full, same_order, time_to_customer, boxes_coming,
+boxes_waiting, customers_waiting, door_decision.
+
+- battery: 1.0 placeholder until A5.
+- busy: estimated seconds until the robot is free (current plan + queued tasks;
+  future waits unknown) / the longest single task, computed from the layout.
+
+## Robots
+- Each robot has a FIFO task queue. A busy robot may be chosen; there is no queue
+  limit (the reward punishes delays).
+- Congestion: pickup, door and each slot access cell are locked while a robot works
+  there; a robot that arrives waits. Walking is not blocked, so no deadlock.
+  Waits per robot in `info["robot_wait_s"]` (for B13 metrics).
+- Parking: an idle robot goes to the nearest free parking cell, reserved in robot
+  order; new work cancels the parking trip.
+
+## Same as v1
+Reward, routing (D17), door capacity and the deadlock guard.

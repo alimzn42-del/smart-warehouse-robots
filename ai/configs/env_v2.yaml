@@ -1,0 +1,26 @@
+# env_v2.yaml - settings of the grid env v2 (task M13, owner: Mohammed)
+# Every number of the env lives here; the code holds none.
+# Layout numbers (grid, slots, levels, parking, door capacity) are NOT here:
+# they are read from shared/layout_spec.yaml through the shared loader.
+
+config_version: "2.0"
+
+robots:
+  count: 3                    # robots in the warehouse (D12)
+  battery_placeholder: 1.0    # battery channel value until A5 adds real batteries
+
+retrieval_policy: rl          # rl: the agent picks the robot for each door box
+                              # rule: the first idle robot takes it, like v1
+
+time:
+  move_cell_s: 4              # one 1 m cell at about 0.25 m/s
+  load_pickup_s: 10           # take a box at the pickup point
+  shelf_handling_s: [10, 20]  # put or take a box, per shelf level (lower, upper)
+  unload_door_s: 10           # leave a box at the delivery door
+  max_episode_s: 10800        # time limit (3 h), same as v1
+
+reward:
+  customer_wait_per_min: 1.0  # each customer waiting at the door
+  box_wait_per_min: 0.5       # each box waiting at the pickup point
+
+generator_settings: {}        # overrides for the A4 order generator (empty = defaults)
