@@ -1,0 +1,25 @@
+# env_v1.yaml - settings of the grid env v1 (task B8, owner: Baraa)
+# Every number of the env lives here; the code holds none.
+# Layout numbers (grid, slots, levels, door capacity) are NOT here:
+# they are read from shared/layout_spec.yaml through the shared loader.
+
+config_version: "1.0"
+
+# Durations in whole seconds. The env clock moves one second at a time.
+time:
+  move_cell_s: 4            # one 1 m cell at about 0.25 m/s (TurtleBot4 cruise speed)
+  load_pickup_s: 10         # take a box at the pickup point
+  shelf_handling_s: [10, 20]  # put or take a box, one value per shelf level (lower, upper)
+  unload_door_s: 10         # leave a box at the delivery door
+  max_episode_s: 10800      # time limit (3 h). With the generator defaults the last customer
+                            # arrives by 7200 + 180 + 1800 = 9180 s (duration_s,
+                            # first_box_delay_s max, late_wait_s max; the customer time is
+                            # counted from the first box, so box_gap_s does not add to it).
+
+# Cost per minute of waiting. Reward = -(sum of these costs) between two decisions.
+reward:
+  customer_wait_per_min: 1.0   # each customer waiting at the door
+  box_wait_per_min: 0.5        # each box waiting at the pickup point
+
+# Overrides passed to the A4 order generator (empty = generator defaults).
+generator_settings: {}
