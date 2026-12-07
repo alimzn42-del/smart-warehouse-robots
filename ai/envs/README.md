@@ -1,0 +1,97 @@
+# Grid env v1 (task B8)
+
+Gymnasium env of the warehouse with **one robot**. The robot stores boxes that
+arrive at the pickup point and brings them to the delivery door when their
+customer arrives. The policy makes one decision: **the shelf slot and level of
+each box that must be stored** (D3). Everything else is a fixed rule, the same
+for the RL policy and the rule baseline.
+
+## Run the checks
+From the repo root, with the packages in `ai/requirements.txt` installed:
+```
+python3 -m ai.tests.test_env_v1
+```
+It runs Gymnasium's `check_env`, five full days with random allowed actions,
+and the example scenario of `shared/data_contract.md` (section 10).
+It ends with `ALL CHECKS PASSED`.
+
+## Use
+```python
+from ai.envs import WarehouseEnv
+env = WarehouseEnv()
+obs, info = env.reset(seed=0)                      # scenario from the A4 generator
+obs, info = env.reset(options={"scenario": s})     # or a fixed scenario (evaluation)
+obs, reward, terminated, truncated, info = env.step(action)
+```
+Pick actions only where `info["action_mask"] == 1`; a full slot raises `ValueError`.
+
+## Inputs
+| Source | What |
+|---|---|
+| `shared/layout_spec.yaml` (via `shared/layout/loader.py`) | grid, shelf slots, levels, access cells, pickup, door, door capacity |
+| A4 order generator (`shared/order_generator`) | scenario in the `data_contract.md` format |
+| `ai/configs/env_v1.yaml` | durations, reward weights, time limit |
+
+## Step
+One step = one decision. Inside a step the env clock moves one second at a time
+(robot moves, events are revealed, waiting is counted) and stops when a box
+must be stored and at least one slot level is free, or when the day ends.
+
+## Action
+`Discrete(slots x levels)`. Action `a` -> slot `env.slots[a // levels]`,
+level `a % levels` (0 = lower).
+
+## Observation
+`Box(0, 1, shape=(channels, height, width), float32)`, channels first (channel, y, x):
+
+| # | Channel | Value |
+|---|---|---|
+| 0 | blocked | 1 on walls and keepout |
+| 1 | shelf | 1 on shelf slots |
+| 2 | pickup | 1 on the pickup cell |
+| 3 | door | 1 on the delivery door cell |
+| 4 | robot | 1 on the robot cell |
+| 5 | level_0_full | 1 where the lower level holds or is reserved for a box |
+| 6 | level_1_full | same for the upper level |
+| 7 | same_order | 1 on slots holding boxes of the order of the box to store |
+| 8 | time_to_customer | (stated pickup time - now) / time scale, clipped to 0..1, whole layer |
+| 9 | boxes_coming | boxes of this order not arrived yet / most that can still come, clipped, whole layer |
+| 10 | boxes_waiting | boxes at the pickup point / number of slot levels, clipped, whole layer |
+| 11 | customers_waiting | customers at the door / door capacity, clipped, whole layer |
+
+The scales are computed when the env starts, from the generator settings
+(time scale = `late_wait_s` max + `pickup_error_s`; boxes = `ceil(max_containers /
+box_capacity) - 1`) and from the layout (slot levels, door capacity).
+Channels 10 and 11 show the load (calm or peak), so the policy can learn when
+the slower upper level is harmless and when it causes waiting.
+
+## Reward
+For every second between two decisions, minus the weighted waiting minutes of
+customers at the door and boxes at the pickup point (weights in the config).
+Formula: `docs/theory/rl_equations.md`, section 11. The upper level has no
+penalty of its own: it takes longer to handle, and that time shows up as waiting.
+
+## Fixed rules
+- Routing (D17, contract 8.1): a box goes straight to the door if its customer
+  arrived earlier in the event list; otherwise it is stored. Decided once.
+- Task order: waiting customers first (event-list order),
+  then storing the boxes at the pickup point (arrival order). One box per trip.
+- Motion: shortest path (BFS) over walkable cells.
+  Shelf work is done from the slot's access cell.
+- Door: an order starts to be brought to the door only if the door has room
+  for all its boxes; the room is then reserved (prevents deadlock).
+- Full warehouse: a box waits at the pickup point until a slot level frees up.
+- Hand-over (contract 8.2): customer arrived, order completed, all boxes at the door.
+
+## End of a day
+- `terminated`: every order of the scenario is handed over.
+- `truncated`: the clock reaches `max_episode_s`.
+
+## Known limits of v1
+- One robot. At the generator's peak rate one robot often cannot keep up:
+  in the check run (`python3 -m ai.tests.test_env_v1`, random actions) days 0 and 3
+  reach the time limit. Env v2 (M13) adds 3 robots.
+- If a whole scenario has no box to store, `reset` raises `ValueError`
+  (no decision to learn from). Very unlikely with the generator defaults.
+- No battery (A5), no congestion (one robot), no render (M9).
+- Waiting before the first decision of a day is not counted in any reward.

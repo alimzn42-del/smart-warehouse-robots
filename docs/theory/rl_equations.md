@@ -355,3 +355,22 @@ Per seed, first 50 / last 50:
 - DQN's first 50 episodes are worse in all 5 seeds (-31.10 ± 2.17 vs -23.87 ± 0.38). A likely cause is the warm-up (no updates during the first 500 steps); not tested separately.
 - Seed 0: the greedy paths differ (34 equal shortest paths); both are optimal.
 - Final performance: the last-50 difference (2.57 vs 2.46) is within the seed spread; no method is better on this grid.
+
+---
+
+## 11. B8 grid env v1: reward
+
+One step = one storage decision. Between decision `t` and the next one the env clock
+runs second by second, and the reward of the decision is the waiting cost of those seconds:
+
+```
+r_t = - sum over seconds s in (decision t, decision t+1) of
+        ( w_c * C(s) + w_b * B(s) ) / 60
+```
+
+- `C(s)`: customers waiting at the door in second `s`.
+- `B(s)`: boxes waiting at the pickup point in second `s`.
+- `w_c = 1.0`, `w_b = 0.5` per minute (`ai/configs/env_v1.yaml`).
+
+So `-r_t` is the weighted waiting time in minutes. The upper shelf level has no
+separate penalty: it takes 10 s longer to handle, which shows up as waiting.
