@@ -54,16 +54,21 @@ level `a % levels` (0 = lower).
 | 5 | level_0_full | 1 where the lower level holds or is reserved for a box |
 | 6 | level_1_full | same for the upper level |
 | 7 | same_order | 1 on slots holding boxes of the order of the box to store |
-| 8 | time_to_customer | (stated pickup time - now) / time scale, clipped to 0..1, whole layer |
+| 8 | time_to_customer | (stated pickup time - now) / time scale, clipped to 0..1, whole layer; 0 if the customer is already at the door |
 | 9 | boxes_coming | boxes of this order not arrived yet / most that can still come, clipped, whole layer |
 | 10 | boxes_waiting | boxes at the pickup point / number of slot levels, clipped, whole layer |
-| 11 | customers_waiting | customers at the door / door capacity, clipped, whole layer |
+| 11 | customers_waiting | customers at the door (distinct `customer_id`; one person waiting for two orders counts once) / door capacity, clipped, whole layer |
 
 The scales are computed when the env starts, from the generator settings
 (time scale = `late_wait_s` max + `pickup_error_s`; boxes = `ceil(max_containers /
 box_capacity) - 1`) and from the layout (slot levels, door capacity).
 Channels 10 and 11 show the load (calm or peak), so the policy can learn when
 the slower upper level is harmless and when it causes waiting.
+
+A fixed scenario passed to `reset` must give the same scales: its
+`generator.settings` (`late_wait_s`, `pickup_error_s`, `max_containers`) and its
+`box_capacity` must match `generator_settings` in the config, otherwise `reset`
+raises `ValueError`. So evaluation scenarios use the training settings.
 
 ## Reward
 For every second between two decisions, minus the weighted waiting minutes of
@@ -79,8 +84,16 @@ penalty of its own: it takes longer to handle, and that time shows up as waiting
 - Motion: shortest path (BFS) over walkable cells.
   Shelf work is done from the slot's access cell.
 - Door: an order starts to be brought to the door only if the door has room
-  for all its boxes; the room is then reserved (prevents deadlock).
+  for all its boxes; the room is then reserved until hand-over.
 - Full warehouse: a box waits at the pickup point until a slot level frees up.
+  The next free slot level goes first to a box of an order that holds door room,
+  otherwise to the oldest waiting box.
+- No deadlock when the warehouse is full: an order with a box still waiting for
+  a slot may reserve door room only if it also has a box on a slot. Taking that
+  box frees a slot level, which then goes to the waiting box (rule above). So an
+  order that holds door room never waits for a slot that only other orders,
+  themselves waiting for door room, could free. Checked by the full-warehouse
+  scenario in `ai/tests/test_env_v1.py` (all 36 slot levels full).
 - Hand-over (contract 8.2): customer arrived, order completed, all boxes at the door.
 
 ## End of a day
@@ -91,7 +104,9 @@ penalty of its own: it takes longer to handle, and that time shows up as waiting
 - One robot. At the generator's peak rate one robot often cannot keep up:
   in the check run (`python3 -m ai.tests.test_env_v1`, random actions) days 0 and 3
   reach the time limit. Env v2 (M13) adds 3 robots.
-- If a whole scenario has no box to store, `reset` raises `ValueError`
-  (no decision to learn from). Very unlikely with the generator defaults.
+- A generated day with no box to store has no decision to learn from: `reset`
+  draws another one, up to 10 times, then raises `ValueError`. A fixed scenario
+  with no box to store raises `ValueError` at once. After a failed `reset`,
+  `step` raises until the next successful `reset`.
 - No battery (A5), no congestion (one robot), no render (M9).
 - Waiting before the first decision of a day is not counted in any reward.

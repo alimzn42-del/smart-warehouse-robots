@@ -12,8 +12,9 @@ time:
   shelf_handling_s: [10, 20]  # put or take a box, one value per shelf level (lower, upper)
   unload_door_s: 10         # leave a box at the delivery door
   max_episode_s: 10800      # time limit (3 h). With the generator defaults the last customer
-                            # arrives by 7200 + 180 + 2 x 90 + 1800 = 9360 s (duration_s,
-                            # first_box_delay_s max, two box_gap_s max, late_wait_s max).
+                            # arrives by 7200 + 180 + 1800 = 9180 s (duration_s,
+                            # first_box_delay_s max, late_wait_s max; the customer time is
+                            # counted from the first box, so box_gap_s does not add to it).
 
 # Cost per minute of waiting. Reward = -(sum of these costs) between two decisions.
 reward:

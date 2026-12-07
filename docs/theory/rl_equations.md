@@ -368,7 +368,8 @@ r_t = - sum over seconds s in (decision t, decision t+1) of
         ( w_c * C(s) + w_b * B(s) ) / 60
 ```
 
-- `C(s)`: customers waiting at the door in second `s`.
+- `C(s)`: customers waiting at the door in second `s`, counted by distinct `customer_id`
+  (one person waiting for two orders counts once; contract 6.4).
 - `B(s)`: boxes waiting at the pickup point in second `s`.
 - `w_c = 1.0`, `w_b = 0.5` per minute (`ai/configs/env_v1.yaml`).
 
