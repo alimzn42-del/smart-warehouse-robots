@@ -15,7 +15,15 @@ time:
                             # arrives by 7200 + 180 + 1800 = 9180 s (duration_s,
                             # first_box_delay_s max, late_wait_s max; the customer time is
                             # counted from the first box, so box_gap_s does not add to it).
-
+# Note (B10 check, 2026-12-07): with one robot, many days do NOT finish
+# within 10,800 s. Measured on seeds 0-49 with a random valid policy:
+#   - default generator settings: 22/50 days truncated
+#   - 20 orders/h all day:        40/50 days truncated
+#   - 6 orders/h all day:          0/50 days truncated
+# Cause: overload of a single robot (it is busy until the end), not a deadlock.
+# A nearest-free-slot policy truncates just as often (24/50, 40/50).
+# Kept on purpose: v1 is a stepping stone; training (B16) and evaluation
+# (A8) use env v2, where all days finish with 3 robots.
 # Cost per minute of waiting. Reward = -(sum of these costs) between two decisions.
 reward:
   customer_wait_per_min: 1.0   # each customer waiting at the door
