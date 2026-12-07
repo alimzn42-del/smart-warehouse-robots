@@ -13,3 +13,23 @@ If `layout_spec.yaml` changes, run this from the repository root to update the w
 ```bash
 python3 ros2_ws/src/warehouse_world/tools/generate_world.py
 
+```
+
+To check that the committed world is up to date with the spec, without writing anything:
+```bash
+python3 ros2_ws/src/warehouse_world/tools/generate_world.py --check
+```
+
+## ✅ How to Validate the World
+```bash
+python3 ros2_ws/src/warehouse_world/tools/check_world.py
+```
+It prints `PASS`, or `FAIL` with the list of problems. Walls and shelves are required; the floor markers are optional.
+
+## ▶️ How to Run the World in Gazebo (Harmonic)
+The world loads its models through `model://` URIs, so Gazebo must be told where the models are.
+Without this the world opens empty. From the repository root:
+```bash
+export GZ_SIM_RESOURCE_PATH=$PWD/ros2_ws/src/warehouse_world/models:$GZ_SIM_RESOURCE_PATH
+gz sim -r ros2_ws/src/warehouse_world/worlds/warehouse.sdf
+```

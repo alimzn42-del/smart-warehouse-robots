@@ -31,9 +31,16 @@ KINDS = {**REQUIRED_KINDS, **OPTIONAL_KINDS}
 NAME = re.compile(r"^(wall|shelf|keepout|parking|pickup|door)_(\d+)_(\d+)$")
 
 
-def box_sizes(model_path, tag):
+def box_sizes(model_path, tag, problems):
     root = ET.parse(model_path).getroot()
-    return [[float(v) for v in e.findtext("geometry/box/size").split()] for e in root.iter(tag)]
+    sizes = []
+    for e in root.iter(tag):
+        size = (e.findtext("geometry/box/size") or "").split()
+        if len(size) != 3:
+            problems.append(f"{model_path.parent.name}: {tag} {e.get('name')} has no box size")
+            continue
+        sizes.append([float(v) for v in size])
+    return sizes
 
 
 def check(layout):
@@ -62,7 +69,11 @@ def check(layout):
             continue
         if layout.type_at(x, y) != cell_type:
             problems.append(f"{name}: cell ({x}, {y}) is {layout.type_at(x, y)}, expected {cell_type}")
-        pose = [float(v) for v in inc.findtext("pose").split()]
+        pose_text = inc.findtext("pose")
+        if pose_text is None:
+            problems.append(f"{name}: include has no <pose>")
+            continue
+        pose = [float(v) for v in pose_text.split()]
         expected = list(layout.cell_center_m(x, y)) + [0.0, 0.0, 0.0, 0.0]
         if len(pose) != 6 or any(abs(a - b) > TOLERANCE for a, b in zip(pose, expected)):
             problems.append(f"{name}: pose {pose} is not {expected}")
@@ -79,7 +90,7 @@ def check(layout):
             problems.append(f"{cell_type}: extra cells {extra}")
 
     c = layout.cell_size
-    wall = box_sizes(PACKAGE / "models" / "wall_block" / "model.sdf", "collision")
+    wall = box_sizes(PACKAGE / "models" / "wall_block" / "model.sdf", "collision", problems)
     if len(wall) != 1 or abs(wall[0][0] - c) > TOLERANCE or abs(wall[0][1] - c) > TOLERANCE:
         problems.append(f"wall_block footprint is {wall}, expected one box {c} x {c}")
     shelf_root = ET.parse(PACKAGE / "models" / "shelf" / "model.sdf").getroot()
@@ -87,7 +98,7 @@ def check(layout):
     if len(boards) != layout.shelf_levels + 1:
         problems.append(f"shelf has {len(boards)} boards, expected {layout.shelf_levels + 1} "
                         f"(one per level plus the top)")
-    levels = box_sizes(PACKAGE / "models" / "shelf" / "model.sdf", "collision")
+    levels = box_sizes(PACKAGE / "models" / "shelf" / "model.sdf", "collision", problems)
     if len(levels) != 1:
         problems.append(f"shelf must have one collision box, found {len(levels)}")
     if any(s[0] > c + TOLERANCE or s[1] > c + TOLERANCE for s in levels):
