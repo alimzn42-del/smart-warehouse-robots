@@ -55,9 +55,9 @@ MAX_PRINTED_FAILURES = 40
 def recording(env_class):
     """Subclass `env_class` so that it keeps every box it creates.
 
-    Input: WarehouseEnv or WarehouseEnvV2. Output: a subclass with `all_boxes`, a list of
+    Input: WarehouseEnv or WarehouseEnvV2. Output: a subclass with `seen_boxes`, a list of
     the env's box dicts in reveal order, each with an extra key `event_index` (its position
-    in the scenario event list).
+    in the scenario event list). Not named `all_boxes`: env v2 keeps its own list (B13).
     Why: a box leaves env.pickup_queue when a robot picks it up, and a delivered box is
     referenced nowhere, so the env alone cannot show every box at episode end.
     It reads env internals: `events`, `next_event`, `pickup_queue` and `_reveal_events`,
@@ -65,7 +65,7 @@ def recording(env_class):
     """
     class Recording(env_class):
         def _start_day(self, scenario):
-            self.all_boxes = []
+            self.seen_boxes = []
             return super()._start_day(scenario)
 
         def _reveal_events(self):
@@ -80,7 +80,7 @@ def recording(env_class):
                 box = next(b for b in self.pickup_queue
                            if (b["order_id"], b["box_index"]) == key)
                 box["event_index"] = i
-                self.all_boxes.append(box)
+                self.seen_boxes.append(box)
 
     Recording.__name__ = f"Recording{env_class.__name__}"
     return Recording
@@ -227,7 +227,7 @@ def check_d_routing(run):
     customer_index = {e["data"]["order_id"]: i for i, e in enumerate(events)
                       if e["type"] == "customer_arrived"}
     problems = []
-    for box in run["env"].all_boxes:
+    for box in run["env"].seen_boxes:
         i, j = box["event_index"], customer_index[box["order_id"]]
         expected = "door" if j < i else "shelf"
         name = f"order {box['order_id']} box {box['box_index']}"
@@ -251,7 +251,7 @@ def count_boxes(env, scenario):
     """
     states = {"stored": "stored", "carried": "carried", "queue": "at_pickup"}
     counts = Counter()
-    for box in env.all_boxes:
+    for box in env.seen_boxes:
         if box["state"] == "at_door":
             delivered = env.orders[box["order_id"]]["delivered"]
             counts["delivered" if delivered else "at_door"] += 1
@@ -282,7 +282,7 @@ def check_e_box_counts(run):
     if counts["stored"] != on_slots:
         problems.append(f"{counts['stored']} boxes stored, env.slot_box holds {on_slots}")
     for order_id, order in env.orders.items():
-        at_door = sum(1 for b in env.all_boxes
+        at_door = sum(1 for b in env.seen_boxes
                       if b["order_id"] == order_id and b["state"] == "at_door")
         if at_door != order["at_door"]:
             problems.append(f"order {order_id}: {at_door} boxes at the door, env counts "

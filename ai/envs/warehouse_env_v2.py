@@ -211,7 +211,10 @@ class WarehouseEnvV2(gym.Env):
         terminated = status == "terminated"
         truncated = status == "truncated"
         self._done = terminated or truncated
-        return self._observation(), reward, terminated, truncated, self._info()
+        info = self._info()
+        if self._done:
+            info["episode_records"] = self.episode_records()
+        return self._observation(), reward, terminated, truncated, info
 
     def action_mask(self):
         """1 = allowed for the pending decision, 0 = impossible."""
@@ -326,12 +329,17 @@ class WarehouseEnvV2(gym.Env):
         self.pending = None
         self.locks = {}            # work cell -> robot holding it
         self.park_owner = {}       # parking cell -> robot that reserved it
+        self.all_boxes = []        # every box of the day, for the metrics (B13)
+        self.backlog_sum = 0       # boxes waiting at pickup, summed over seconds (B13)
+        self.backlog_max = 0
+        self.seconds_run = 0       # seconds simulated, for the backlog mean (B13)
         self.robots = []
         for r in range(self.n_robots):              # one parking cell each (checked in __init__)
             cell = self.parking_cells[r]
             self.park_owner[cell] = r
             self.robots.append({"pos": cell, "plan": deque(), "queue": deque(),
-                                "parking": False, "park_cell": cell, "wait_s": 0})
+                                "parking": False, "park_cell": cell, "wait_s": 0,
+                                "distance": 0})
 
         status, _ = self._run_until_decision()
         self._done = status != "decision"
@@ -352,6 +360,10 @@ class WarehouseEnvV2(gym.Env):
                 return "truncated", reward
 
             reward -= self._waiting_cost_per_second()
+            backlog = len(self.pickup_queue)
+            self.backlog_sum += backlog
+            self.backlog_max = max(self.backlog_max, backlog)
+            self.seconds_run += 1
             for r in range(self.n_robots):
                 self._robot_tick(r)
             self.t += 1
@@ -392,20 +404,25 @@ class WarehouseEnvV2(gym.Env):
                     "door_reserved": False,
                     "at_door": 0,
                     "delivered": False,
+                    "delivered_s": None,
                 }
             elif kind == "box_arrived":
                 order = self.orders[data["order_id"]]
                 order["arrived_boxes"] += 1
                 # D17: the route is chosen once, here, from the event order.
                 route = "door" if order["customer_time"] is not None else "shelf"
-                self.pickup_queue.append({
+                box = {
                     "order_id": data["order_id"],
                     "box_index": data["box_index"],
                     "route": route,
                     "slot": None,
                     "state": "queue",
                     "door_robot": None,
-                })
+                    "arrived_s": event["time_s"],
+                    "stored_s": None,
+                }
+                self.pickup_queue.append(box)
+                self.all_boxes.append(box)
             elif kind == "order_completed":
                 self.orders[data["order_id"]]["completed"] = True
             elif kind == "customer_arrived":
@@ -418,6 +435,7 @@ class WarehouseEnvV2(gym.Env):
             if (not order["delivered"] and order["customer_time"] is not None
                     and order["completed"] and order["at_door"] == order["total_boxes"]):
                 order["delivered"] = True
+                order["delivered_s"] = self.t
 
     def _find_pending_box(self):
         """Next shelf box without a slot, if at least one slot level is free.
@@ -528,6 +546,7 @@ class WarehouseEnvV2(gym.Env):
             _, cell, event, box = step
             if cell is not None:
                 robot["pos"] = cell
+                robot["distance"] += 1
             if event is not None:
                 del self.locks[robot["pos"]]
                 self._apply_event(event, box)
@@ -586,6 +605,7 @@ class WarehouseEnvV2(gym.Env):
             box["state"] = "carried"
         elif event == "store":            # box placed on its slot level
             box["state"] = "stored"
+            box["stored_s"] = self.t + 1  # the work ends at the end of this second
         elif event == "take":             # box taken from its slot level, slot is free
             self.slot_box[box["slot"]] = None
             box["state"] = "carried"
@@ -630,13 +650,12 @@ class WarehouseEnvV2(gym.Env):
     def _remaining_s(self, r):
         """Estimated seconds until robot r is free: current plan + queued tasks (waits unknown)."""
         robot = self.robots[r]
-        if robot["parking"]:
-            return 0
-        total = sum(step[0] for step in robot["plan"])
-        pos = robot["pos"]
-        for step in robot["plan"]:
-            if step[1] is not None:
-                pos = step[1]
+        total, pos = 0, robot["pos"]
+        if not robot["parking"]:          # a parking walk is dropped once work is queued
+            total = sum(step[0] for step in robot["plan"])
+            for step in robot["plan"]:
+                if step[1] is not None:
+                    pos = step[1]
         for task in robot["queue"]:
             steps, pos = self._task_steps(task, pos)
             total += sum(step[0] for step in steps)
@@ -729,4 +748,19 @@ class WarehouseEnvV2(gym.Env):
             "boxes_waiting": len(self.pickup_queue),
             "customers_waiting": self._customers_waiting(),
             "robot_wait_s": [robot["wait_s"] for robot in self.robots],
+        }
+
+    def episode_records(self):
+        """Raw facts of the day for the metrics logger (B13). Reads only."""
+        return {
+            "boxes": [{"route": b["route"], "arrived_s": b["arrived_s"],
+                       "stored_s": b["stored_s"]} for b in self.all_boxes],
+            "orders": [{"customer_s": o["customer_time"], "delivered_s": o["delivered_s"]}
+                       for o in self.orders.values()],
+            "robot_distance": [r["distance"] for r in self.robots],
+            "robot_wait_s": [r["wait_s"] for r in self.robots],
+            "backlog_sum": self.backlog_sum,
+            "backlog_max": self.backlog_max,
+            "seconds": self.seconds_run,
+            "end_time_s": self.t,
         }
