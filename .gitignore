@@ -17,3 +17,4 @@ venv/
 # Generated AI outputs (keep only the folder itself)
 ai/outputs/*
 !ai/outputs/.gitkeep
+ai/results/

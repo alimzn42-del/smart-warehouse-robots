@@ -28,6 +28,8 @@ The baseline answers exactly the decisions the RL agent gets, with `retrieval_po
 (same env, same questions; only the decision maker differs, D9).
 - Robot (storage and door decisions): the robot that reaches the box first =
   seconds until it is free (`_remaining_s`) + walking time from the cell where its queued work ends.
+  A robot walking to park that was already given work in the same second counts as busy
+  (its parking walk is dropped when the work starts), so boxes are not stacked on it.
 - Slot level (storage only): the free slot level with the lowest
   walk pickup -> slot -> door + 2 x handling time of its level (put and take).
   Lower levels win by themselves through the handling time.
@@ -65,4 +67,4 @@ Measure the RL agent with the same `episode_metrics()` and `run_episode()` loop,
 so both players are measured the same way.
 
 ## Baseline results (default config, seeds 0-9)
-All 10 days `terminated`, 0 orders not delivered; mean customer wait per day 141-206 s.
+All 10 days `terminated`, 0 orders not delivered; mean customer wait per day 136-206 s.

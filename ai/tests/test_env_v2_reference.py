@@ -54,7 +54,8 @@ def test_episode_records():
             elif now["terminated"]:
                 raise AssertionError(f"seed {seed}: day terminated with an undelivered order")
         assert rec["seconds"] == rec["end_time_s"]
-        assert 0 <= rec["backlog_max"] <= rec["backlog_sum"] or rec["backlog_sum"] == 0
+        assert 0 <= rec["backlog_max"] <= len(rec["boxes"])
+        assert (rec["backlog_sum"] > 0) == (rec["backlog_max"] > 0)
         assert sum(rec["robot_distance"]) > 0
 
 

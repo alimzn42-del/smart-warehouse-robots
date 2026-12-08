@@ -54,11 +54,10 @@ class RuleBaseline:
         e = self.env
         robot = e.robots[r]
         pos = robot["pos"]
-        if robot["parking"]:
-            return pos
-        for step in robot["plan"]:
-            if step[1] is not None:
-                pos = step[1]
+        if not robot["parking"]:          # a parking walk is dropped once work is queued
+            for step in robot["plan"]:
+                if step[1] is not None:
+                    pos = step[1]
         for task in robot["queue"]:
             _, pos = e._task_steps(task, pos)
         return pos
@@ -67,5 +66,3 @@ class RuleBaseline:
         e = self.env
         walk = len(e._shortest_path(self._end_cell(r), targets)) * e.cfg["time"]["move_cell_s"]
         return e._remaining_s(r) + walk
-
-

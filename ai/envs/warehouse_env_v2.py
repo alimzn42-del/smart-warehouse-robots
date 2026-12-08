@@ -328,11 +328,11 @@ class WarehouseEnvV2(gym.Env):
         self.slot_box = [None] * self.n_slot_levels
         self.pending = None
         self.locks = {}            # work cell -> robot holding it
-        self.park_owner = {} 
+        self.park_owner = {}       # parking cell -> robot that reserved it
         self.all_boxes = []        # every box of the day, for the metrics (B13)
         self.backlog_sum = 0       # boxes waiting at pickup, summed over seconds (B13)
         self.backlog_max = 0
-        self.seconds_run = 0      # parking cell -> robot that reserved it
+        self.seconds_run = 0       # seconds simulated, for the backlog mean (B13)
         self.robots = []
         for r in range(self.n_robots):              # one parking cell each (checked in __init__)
             cell = self.parking_cells[r]
@@ -428,6 +428,7 @@ class WarehouseEnvV2(gym.Env):
             elif kind == "customer_arrived":
                 self.orders[data["order_id"]]["customer_time"] = event["time_s"]
                 self.orders[data["order_id"]]["customer_seq"] = self.next_event
+
     def _hand_over(self):
         """Contract 8.2: customer here, order completed, all boxes at the door."""
         for order in self.orders.values():
@@ -649,13 +650,12 @@ class WarehouseEnvV2(gym.Env):
     def _remaining_s(self, r):
         """Estimated seconds until robot r is free: current plan + queued tasks (waits unknown)."""
         robot = self.robots[r]
-        if robot["parking"]:
-            return 0
-        total = sum(step[0] for step in robot["plan"])
-        pos = robot["pos"]
-        for step in robot["plan"]:
-            if step[1] is not None:
-                pos = step[1]
+        total, pos = 0, robot["pos"]
+        if not robot["parking"]:          # a parking walk is dropped once work is queued
+            total = sum(step[0] for step in robot["plan"])
+            for step in robot["plan"]:
+                if step[1] is not None:
+                    pos = step[1]
         for task in robot["queue"]:
             steps, pos = self._task_steps(task, pos)
             total += sum(step[0] for step in steps)
@@ -749,6 +749,7 @@ class WarehouseEnvV2(gym.Env):
             "customers_waiting": self._customers_waiting(),
             "robot_wait_s": [robot["wait_s"] for robot in self.robots],
         }
+
     def episode_records(self):
         """Raw facts of the day for the metrics logger (B13). Reads only."""
         return {
