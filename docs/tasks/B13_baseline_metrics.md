@@ -8,11 +8,11 @@ Task: assist slice of grid env v2 (lead: M13). Reviewer: M14.
 | `ai/baselines/rule_baseline.py` | `RuleBaseline`: the rule player, same call as the RL agent: `player(obs, info) -> action` |
 | `ai/baselines/run_baseline.py` | Runs the baseline on N days and writes the metrics CSV |
 | `ai/metrics/episode_metrics.py` | `episode_metrics()`: one day's raw records -> one CSV row; `write_csv()` |
-| `ai/envs/warehouse_env_v2.py` | Recording added (see below); behaviour unchanged |
+| `ai/envs/warehouse_env_v2.py` | Recording added (see below); one fix to the busy estimate (observation only) |
 | `ai/tests/make_env_v2_reference.py` | Records the reference run of the env before the B13 changes (refuses to overwrite without `--force`) |
 | `ai/tests/data/env_v2_reference.json` | The reference run: seeds 0-2, lowest allowed action at each decision |
 | `ai/tests/test_env_v2_reference.py` | Replays the reference: same action, reward, end and time at every step; records are consistent |
-| `ai/tests/test_baseline_metrics.py` | Metrics agree with the episode end; baseline is deterministic |
+| `ai/tests/test_baseline_metrics.py` | Metrics agree with the episode end; baseline is deterministic; a parking robot with queued work counts as busy |
 
 ## Run (from the repo root)
 ```bash
@@ -36,14 +36,21 @@ The baseline answers exactly the decisions the RL agent gets, with `retrieval_po
 - Ties: lower robot number, lower slot-level number. No randomness.
 - The baseline does not use customer timing; keeping good slots for urgent boxes is left to the RL agent (D8).
 
-## Env changes (recording only)
+## Env changes
 Written at the moment each event happens, never read by the env's decisions:
 - box `arrived_s` (event time), `stored_s` (end of the store work second);
 - order `delivered_s` (hand-over second);
 - robot `distance` (every move, parking moves included);
 - backlog sum and max over seconds, seconds run.
 At the last step of a day, `info["episode_records"]` holds these raw facts (`episode_records()`).
-Proof of no behaviour change: `test_env_v2_reference` (reference recorded before the change).
+Proof that the dynamics did not change: `test_env_v2_reference` (reference recorded before the change;
+it compares actions, rewards, ends and times, not observations).
+
+One fix that is not recording: `_remaining_s` (seconds until a robot is free) returned 0 for a robot
+walking to park even when it was already given work in the same second. It now counts that work.
+This changes the `busy_<r>` observation channel in that case only (seen 7 times in seeds 0-2 with the
+baseline). Rewards and env dynamics are unchanged. Models trained on env v2 before this fix (B16)
+saw `busy = 0` there.
 
 ## Metrics (one CSV row per day)
 | Column | Meaning |
