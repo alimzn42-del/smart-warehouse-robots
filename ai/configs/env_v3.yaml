@@ -1,0 +1,36 @@
+# env_v3.yaml - settings of the grid env v3 (task A5, owner: Ahmad)
+# Every number of the env lives here; the code holds none.
+# Layout numbers (grid, slots, levels, parking, door capacity) are NOT here:
+# they are read from shared/layout_spec.yaml through the shared loader.
+
+config_version: "2.0"
+
+robots:
+  count: 3                    # robots in the warehouse (D12)
+  battery:
+    max_capacity: 100.0       # starting battery
+    drain_per_cell: 0.5       # battery used per 1m cell moved
+    charge_per_second: 2.0    # battery gained per second at the charger
+    low_threshold: 20.0       # if below this, drop tasks and go charge
+    charge_until: 95.0         # stop charging and leave the station at this %
+
+observation:
+  busy_scale_tasks: 8         # busy channel = seconds until free / (this x longest single task),
+                              # clipped to 1. Random policy, seeds 0-19, both retrieval policies:
+                              # most queued work seen = 6.2 longest tasks (99th percentile 4.0).
+
+retrieval_policy: rl          # rl: the agent picks the robot for each door box
+                              # rule: the first idle robot takes it, like v1
+
+time:
+  move_cell_s: 4              # one 1 m cell at about 0.25 m/s
+  load_pickup_s: 10           # take a box at the pickup point
+  shelf_handling_s: [10, 20]  # put or take a box, per shelf level (lower, upper)
+  unload_door_s: 10           # leave a box at the delivery door
+  max_episode_s: 10800        # time limit (3 h), same as v1
+
+reward:
+  customer_wait_per_min: 1.0  # each customer waiting at the door
+  box_wait_per_min: 0.5       # each box waiting at the pickup point
+
+generator_settings: {}        # overrides for the A4 order generator (empty = defaults)
