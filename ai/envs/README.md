@@ -168,3 +168,28 @@ boxes_waiting, customers_waiting, door_decision.
 
 ## Same as v1
 Reward, routing (D17), door capacity and the deadlock guard.
+
+# Grid env v3 (A5)
+
+Same warehouse with 3 robots, but now with **batteries and charging**.
+`WarehouseEnvV3` in `ai/envs/warehouse_env_v3.py`.
+v1 and v2 above are untouched to keep strict baseline parity.
+
+## Run the checks
+From the repo root:
+It runs Gymnasium's `check_env`, the full-warehouse scenario, and five random days with `retrieval_policy: rl` and five with `rule`. It ends with `all checks passed`.
+
+## New mechanics (Battery & Charging)
+- **Battery:** Each robot starts with `max_capacity` (100%). Moving one cell drains `drain_per_cell` (0.5%).
+- **Low Battery:** If a robot's battery drops below `low_threshold` (20%), it finishes its current task but takes no new ones. It immediately goes to the nearest free charger.
+- **Charging:** The robot stays at the charger until its battery reaches `charge_until` (95%), then leaves to resume work.
+- **Strict Locks:** The environment uses `charger_owner` to reserve a charger. If a robot arrives and both chargers are busy, it waits explicitly (`wait_s += 1`) without stealing the lock from the charging robot.
+- All battery numbers live in `ai/configs/env_v3.yaml`.
+
+## Observation
+The observation channels are identical to v2, except:
+- `battery`: Shows the real battery fraction (0.0 to 1.0), normalized by `max_capacity`, instead of the constant 1.0 placeholder.
+- `busy`: The remaining time calculation now adds the time needed to finish charging if the robot is at a charger.
+
+## Same as v2
+Actions (111), Reward (waiting penalties), Routing (D17), door capacity, deadlock guards, and FIFO task queues are strictly untouched. Because the reward and routing are identical to v2, the RL agent's performance in v3 can be directly compared to the baseline.
