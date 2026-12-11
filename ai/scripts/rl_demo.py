@@ -4,15 +4,35 @@ One command runs the same days twice, once with the rule baseline and once with 
 RL agent, saves a side-by-side video of each day and prints the mean metrics of both.
 
 Run from the repo root:
-    python -m ai.scripts.rl_demo
+    python -m ai.scripts.rl_demo                  # days 100-109
+    python -m ai.scripts.rl_demo --seeds 105      # chosen days only
+Videos and the metrics CSV go to ai/results/demo/.
 """
+import argparse
+from pathlib import Path
+
 import imageio.v2 as imageio
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from ai.baselines.rule_baseline import RuleBaseline
 from ai.envs.warehouse_env_v3 import WarehouseEnvV3
-from ai.metrics.episode_metrics import episode_metrics
+from ai.metrics.episode_metrics import episode_metrics, write_csv
+
+OUT_DIR = Path(__file__).resolve().parents[2] / "ai" / "results" / "demo"
+
+# Mean table at the end: (CSV column, row name).
+SUMMARY = [
+    ("total_reward", "total reward"),
+    ("orders_total", "orders"),
+    ("orders_not_delivered", "orders not delivered"),
+    ("boxes_direct", "boxes delivered directly"),
+    ("prep_time_mean_s", "customer wait, mean (s)"),
+    ("storage_time_mean_s", "storage time, mean (s)"),
+    ("backlog_mean", "boxes at pickup, mean"),
+    ("robot_wait_s", "robot wait (s)"),
+    ("end_time_s", "day ends at (s)"),
+]
 
 
 class RandomPlayer:
@@ -26,13 +46,11 @@ class RandomPlayer:
         return int(self.rng.choice(allowed))
 
 
-
 def label(frame, text):
     """The frame with a white band on top that names the player of this side."""
     band = Image.new("RGB", (frame.shape[1], 40), "white")
     ImageDraw.Draw(band).text((10, 5), text, fill="black", font=ImageFont.load_default(size=26))
     return np.vstack([np.asarray(band), frame])
-
 
 
 def run_day(seed, video_path, fps=10):
@@ -78,3 +96,36 @@ def run_day(seed, video_path, fps=10):
                                     s["reward"], s["terminated"]))
         s["env"].close()
     return rows
+
+
+def mean(rows, player, column):
+    """Mean of one column over the rows of one player; None if no day has a value."""
+    values = [r[column] for r in rows if r["player"] == player and r[column] is not None]
+    return sum(values) / len(values) if values else None
+
+
+def main():
+    parser = argparse.ArgumentParser(description="RL demo (M26): RL agent vs rule baseline")
+    parser.add_argument("--seeds", type=int, nargs="+", default=list(range(100, 110)),
+                        help="days to run (default: 100-109, never used in training)")
+    args = parser.parse_args()
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+
+    rows = []
+    for seed in args.seeds:
+        video = OUT_DIR / f"day_{seed}.mp4"
+        rule, rl = run_day(seed, video)
+        rows += [rule, rl]
+        print(f"day {seed}: reward rule {rule['total_reward']}, rl {rl['total_reward']}  -> {video}")
+    write_csv(rows, OUT_DIR / "demo_metrics.csv")
+
+    print(f"\nmean over {len(args.seeds)} days")
+    print(f"{'':28}{'rule':>10}{'rl':>10}")
+    for column, name in SUMMARY:
+        cells = [mean(rows, p, column) for p in ("rule", "rl")]
+        print(f"{name:28}" + "".join(f"{c:>10.1f}" if c is not None else f"{'-':>10}"
+                                     for c in cells))
+
+
+if __name__ == "__main__":
+    main()
