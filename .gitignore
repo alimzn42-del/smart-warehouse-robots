@@ -18,3 +18,4 @@ venv/
 ai/outputs/*
 !ai/outputs/.gitkeep
 ai/results/
+*:Zone.Identifier
