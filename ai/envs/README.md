@@ -191,5 +191,12 @@ The observation channels are identical to v2, except:
 - `battery`: Shows the real battery fraction (0.0 to 1.0), normalized by `max_capacity`, instead of the constant 1.0 placeholder.
 - `busy`: The remaining time calculation now adds the time needed to finish charging if the robot is at a charger.
 
+## Render
+Same as v2 (task M9): `WarehouseEnvV3(render_mode=...)`, drawn by `ai/envs/render_v2.py`.
+The battery bar of each robot shows the real battery.
+```
+python -m ai.envs.render_v2 --env v3 --seed 0 --gif ai/results/v3_random_day.gif
+```
+
 ## Same as v2
 Actions (111), Reward (waiting penalties), Routing (D17), door capacity, deadlock guards, and FIFO task queues are strictly untouched. Because the reward and routing are identical to v2, the RL agent's performance in v3 can be directly compared to the baseline.

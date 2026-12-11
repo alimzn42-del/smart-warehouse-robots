@@ -1,4 +1,4 @@
-"""Renderer of grid env v2 (task M9).
+"""Renderer of grid env v2 and v3 (task M9; v3 support added in B16).
 
 Draws one frame of the env state:
 - static layout from the M3 renderer (D21), each shelf cell split into its levels
@@ -15,6 +15,7 @@ Used by WarehouseEnvV2.render(); not meant to be called directly.
 Quick look (random policy, one day), from the repo root:
     python -m ai.envs.render_v2 --seed 0 --gif docs/results/m9_random_day.gif
     python -m ai.envs.render_v2 --seed 0 --human
+    python -m ai.envs.render_v2 --env v3 --seed 0 --gif ai/results/v3_random_day.gif
 """
 import argparse
 import zlib
@@ -154,8 +155,11 @@ class WarehouseRenderer:
         return None
 
     def _battery(self, r):
-        """Battery level of robot r in [0, 1]; placeholder until A5 adds real batteries."""
-        return float(self.env.robots[r].get("battery", self.env.cfg["robots"]["battery_placeholder"]))
+        """Battery level of robot r in [0, 1]: real battery (env v3, A5) or the v2 placeholder."""
+        bat_cfg = self.env.cfg["robots"].get("battery")
+        if bat_cfg:
+            return self.env.robots[r]["battery"] / bat_cfg["max_capacity"]
+        return float(self.env.cfg["robots"]["battery_placeholder"])
 
     def close(self):
         if self.mode == "human":
@@ -166,8 +170,10 @@ class WarehouseRenderer:
 def main():
     """One day with a random policy: save it as a GIF, or show it in a window."""
     from ai.envs.warehouse_env_v2 import WarehouseEnvV2
+    from ai.envs.warehouse_env_v3 import WarehouseEnvV3
 
-    parser = argparse.ArgumentParser(description="Look at one env v2 day (random policy).")
+    parser = argparse.ArgumentParser(description="Look at one grid env day (random policy).")
+    parser.add_argument("--env", choices=["v2", "v3"], default="v2", help="grid env version")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--gif", help="save the day as a GIF to this path")
     parser.add_argument("--human", action="store_true", help="show the day in a window")
@@ -177,7 +183,8 @@ def main():
     if not args.gif and not args.human:
         parser.error("give --gif PATH or --human")
 
-    env = WarehouseEnvV2(render_mode="human" if args.human else "rgb_array_list")
+    env_class = {"v2": WarehouseEnvV2, "v3": WarehouseEnvV3}[args.env]
+    env = env_class(render_mode="human" if args.human else "rgb_array_list")
     rng = np.random.default_rng(args.seed)
     obs, info = env.reset(seed=args.seed)
     frames = []
