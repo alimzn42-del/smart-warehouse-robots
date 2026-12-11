@@ -785,9 +785,16 @@ class WarehouseEnvV3(gym.Env):
             total += sum(step[0] for step in steps)
             
         bat_cfg = self.cfg["robots"].get("battery")
-        if bat_cfg and robot["pos"] in self.charger_cells and robot["battery"] < bat_cfg["charge_until"]:
-            # Account for the time needed to charge
-            total += math.ceil((bat_cfg["charge_until"] - robot["battery"]) / bat_cfg["charge_per_second"])
+        if bat_cfg:
+            has_charge = any(step[2] == "charge" for step in robot["plan"])
+            if has_charge or (robot["pos"] in self.charger_cells and robot["battery"] < bat_cfg["charge_until"]):
+                walk_cells = sum(1 for step in robot["plan"] if step[1] is not None)
+                expected_bat = max(0.0, robot["battery"] - walk_cells * bat_cfg["drain_per_cell"])
+                if expected_bat < bat_cfg["charge_until"]:
+                    charge_s = math.ceil((bat_cfg["charge_until"] - expected_bat) / bat_cfg["charge_per_second"])
+                    if has_charge:
+                        charge_s = max(0, charge_s - 1)
+                    total += charge_s
         return total
 
     def _shortest_path(self, start, targets):

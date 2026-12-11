@@ -177,11 +177,14 @@ v1 and v2 above are untouched to keep strict baseline parity.
 
 ## Run the checks
 From the repo root:
+```
+python -m ai.tests.test_env_v3
+```
 It runs Gymnasium's `check_env`, the full-warehouse scenario, and five random days with `retrieval_policy: rl` and five with `rule`. It ends with `all checks passed`.
 
 ## New mechanics (Battery & Charging)
 - **Battery:** Each robot starts with `max_capacity` (100%). Moving one cell drains `drain_per_cell` (0.5%).
-- **Low Battery:** If a robot's battery drops below `low_threshold` (20%), it finishes its current task but takes no new ones. It immediately goes to the nearest free charger.
+- **Low Battery:** If a robot's battery drops below `low_threshold` (20%), it finishes its current task but takes no new ones. It immediately goes to the nearest free charger. Because the threshold is checked only before a new task, battery can drop to about 2.5% during a task (and if it reaches 0%, the robot keeps working).
 - **Charging:** The robot stays at the charger until its battery reaches `charge_until` (95%), then leaves to resume work.
 - **Strict Locks:** The environment uses `charger_owner` to reserve a charger. If a robot arrives and both chargers are busy, it waits explicitly (`wait_s += 1`) without stealing the lock from the charging robot.
 - All battery numbers live in `ai/configs/env_v3.yaml`.
@@ -189,7 +192,7 @@ It runs Gymnasium's `check_env`, the full-warehouse scenario, and five random da
 ## Observation
 The observation channels are identical to v2, except:
 - `battery`: Shows the real battery fraction (0.0 to 1.0), normalized by `max_capacity`, instead of the constant 1.0 placeholder.
-- `busy`: The remaining time calculation now adds the time needed to finish charging if the robot is at a charger.
+- `busy`: The remaining time calculation now adds the time needed to finish charging if the robot is walking to or at a charger.
 
 ## Render
 Same as v2 (task M9): `WarehouseEnvV3(render_mode=...)`, drawn by `ai/envs/render_v2.py`.
