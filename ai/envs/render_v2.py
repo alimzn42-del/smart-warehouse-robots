@@ -31,6 +31,7 @@ from shared.layout.render_layout import COLORS, draw_layout, legend_handles
 ORDER_COLORS = ["#aaffc3", "#3cb44b", "#ffe119", "#4363d8", "#f58231",
                 "#911eb4", "#46f0f0", "#f032e6", "#bcf60c", "#008080"]
 ROBOT_COLOR = "#212121"
+WAITING_COLOR = "#fb8c00"     # robot waiting: another robot works on its cell (congestion)
 BATTERY_COLOR = "#43a047"
 CELL_PX = 48                  # pixels per cell in the frame
 
@@ -51,7 +52,7 @@ class WarehouseRenderer:
         self.env = env
         self.mode = mode
         lay = env.layout
-        size = (lay.width * CELL_PX / 100 + 3.0, lay.height * CELL_PX / 100 + 1.0)
+        size = (lay.width * CELL_PX / 100 + 4.2, lay.height * CELL_PX / 100 + 1.0)
         if mode == "human":
             import matplotlib.pyplot as plt     # window: needs pyplot and a GUI backend
             plt.ion()
@@ -73,7 +74,11 @@ class WarehouseRenderer:
         handles = legend_handles() + [
             Line2D([], [], marker="o", color="w", markerfacecolor=ROBOT_COLOR,
                    markersize=10, label="robot (number)"),
+            Line2D([], [], marker="o", color="w", markerfacecolor=WAITING_COLOR,
+                   markersize=10, label="robot waiting (cell busy)"),
             Patch(facecolor="white", edgecolor="black", label="box (colour = order)"),
+            Patch(facecolor="none", edgecolor="none", label="shelf: top half = upper floor"),
+            Patch(facecolor="none", edgecolor="none", label="          bottom half = ground floor"),
         ]
         self.ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(1.01, 1.0),
                        fontsize=8)
@@ -105,23 +110,34 @@ class WarehouseRenderer:
             self.dynamic.append(ax.add_patch(rect))
 
         # Robots: body, number, battery bar, carried box.
+        # Robots on the same cell (free movement, or one waiting for a work cell) are drawn
+        # smaller and side by side, so none hides another. Only the drawing moves, not the robot.
+        sharing = {}
         for r, robot in enumerate(env.robots):
+            sharing.setdefault(tuple(robot["pos"]), []).append(r)
+        for r, robot in enumerate(env.robots):
+            group = sharing[tuple(robot["pos"])]
+            n = len(group)
+            scale = 1.0 if n == 1 else 0.5
             x, y = robot["pos"]
-            self.dynamic.append(ax.add_patch(Circle((x, y), 0.32, color=ROBOT_COLOR, zorder=3)))
+            x = x + (group.index(r) - (n - 1) / 2) / n
+            body = WAITING_COLOR if self._is_waiting(r) else ROBOT_COLOR
+            self.dynamic.append(ax.add_patch(Circle((x, y), 0.32 * scale, color=body, zorder=3)))
             carried = self._carried_box(robot)
             if carried is not None:
                 self.dynamic.append(ax.add_patch(Rectangle(
-                    (x - 0.15, y - 0.15), 0.3, 0.3, facecolor=order_color(carried["order_id"]),
+                    (x - 0.15 * scale, y - 0.15 * scale), 0.3 * scale, 0.3 * scale,
+                    facecolor=order_color(carried["order_id"]),
                     edgecolor="white", linewidth=0.8, zorder=4)))
-            self.dynamic.append(ax.text(x, y - 0.02, str(r), color="white", fontsize=8,
+            self.dynamic.append(ax.text(x, y - 0.02, str(r), color="white", fontsize=8 * scale,
                                         ha="center", va="center", weight="bold", zorder=5))
             battery = self._battery(r)
             self.dynamic.append(ax.add_patch(Rectangle(
-                (x - 0.4, y + 0.36), 0.8, 0.1, facecolor="white", edgecolor="black",
-                linewidth=0.5, zorder=3)))
+                (x - 0.4 * scale, y + 0.36), 0.8 * scale, 0.1, facecolor="white",
+                edgecolor="black", linewidth=0.5, zorder=3)))
             self.dynamic.append(ax.add_patch(Rectangle(
-                (x - 0.4, y + 0.36), 0.8 * battery, 0.1, facecolor=BATTERY_COLOR, zorder=4)))
-
+                (x - 0.4 * scale, y + 0.36), 0.8 * scale * battery, 0.1,
+                facecolor=BATTERY_COLOR, zorder=4)))
         # Counts above the pickup and door cells (on the cell itself a robot would hide them).
         at_door = sum(o["at_door"] for o in env.orders.values() if not o["delivered"])
         capacity = env.layout.delivery_door_capacity
@@ -153,6 +169,15 @@ class WarehouseRenderer:
             if box is not None and box["state"] == "carried":
                 return box
         return None
+
+    def _is_waiting(self, r):
+        """True if robot r is blocked: its next step is work on its cell, and another robot
+        holds that cell's lock (same test as the env's _robot_tick, read only)."""
+        robot = self.env.robots[r]
+        if not robot["plan"] or robot["plan"][0][2] is None:
+            return False
+        holder = self.env.locks.get(robot["pos"])
+        return holder is not None and holder != r
 
     def _battery(self, r):
         """Battery level of robot r in [0, 1]: real battery (env v3, A5) or the v2 placeholder."""
