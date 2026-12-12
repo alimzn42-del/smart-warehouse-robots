@@ -25,3 +25,5 @@ RL (`DQN-CNN`, `b16_g_a99s0_best.pt`) vs `RuleBaseline` on `WarehouseEnvV3` acro
 - **Robot lock wait (s):** Total seconds robots spent waiting for another robot working on the same shared cell (pickup, shelf, door, or charger; **lower is better**).
 - **Pickup backlog mean / max (boxes):** Average and peak number of boxes waiting in the pickup queue (**lower is better**).
 - **Day end time (s):** Simulated clock time when the final order was delivered (**lower is better**).
+
+> **Note on `mean ± std`:** The first number is the average across the 10 test days (`100..109`), and the number after `±` is the standard deviation—showing how much the values vary from day to day between calm and busy days.
