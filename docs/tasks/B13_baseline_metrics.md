@@ -16,7 +16,8 @@ Task: assist slice of grid env v2 (lead: M13). Reviewer: M14.
 
 ## Run (from the repo root)
 ```bash
-python -m ai.baselines.run_baseline                      # 10 days -> ai/results/baseline_metrics.csv
+python -m ai.baselines.run_baseline                      # 10 days, env v2 -> ai/results/baseline_metrics_v2.csv
+python -m ai.baselines.run_baseline --env v3             # same on env v3 (batteries, A5) -> baseline_metrics_v3.csv
 python -m ai.baselines.run_baseline --seeds 20 --out ai/results/other.csv
 python -m ai.tests.test_env_v2_reference
 python -m ai.tests.test_baseline_metrics

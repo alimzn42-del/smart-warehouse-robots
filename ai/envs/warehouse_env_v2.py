@@ -20,6 +20,8 @@ Inputs:
 - layout: shared/layout_spec.yaml, read through the shared loader
 - orders: A4 order generator, format of shared/data_contract.md
 - numbers: ai/configs/env_v2.yaml
+Rendering (task M9): render_mode "human", "rgb_array" or "rgb_array_list"; the drawing
+code is in ai/envs/render_v2.py and only reads the env state.
 
 Run from the repo root (imports use the repo root as the package root).
 """
@@ -83,6 +85,11 @@ def load_config(path=DEFAULT_CONFIG_PATH):
             or not all(_is_int(v) and v >= 1 for v in handling)):
         raise ValueError(f"time.shelf_handling_s must be a list of ints >= 1, got {handling!r}")
 
+    for key in ("frame_every_s", "fps"):
+        v = cfg["render"][key]
+        if not _is_int(v) or v < 1:
+            raise ValueError(f"render.{key} must be an int >= 1, got {v!r}")
+
     for key in ("customer_wait_per_min", "box_wait_per_min"):
         w = cfg["reward"][key]
         if not _is_num(w) or w < 0:
@@ -95,11 +102,21 @@ def load_config(path=DEFAULT_CONFIG_PATH):
 class WarehouseEnvV2(gym.Env):
     """Gymnasium env: several robots, store + retrieve, RL picks robot and slot."""
 
-    metadata = {"render_modes": []}
+    # human: window updated during step(); rgb_array: render() returns the current frame;
+    # rgb_array_list: render() returns every frame since the last reset()/render().
+    metadata = {"render_modes": ["human", "rgb_array", "rgb_array_list"], "render_fps": None}
 
-    def __init__(self, config_path=DEFAULT_CONFIG_PATH, layout_path=None):
+    def __init__(self, config_path=DEFAULT_CONFIG_PATH, layout_path=None, render_mode=None):
         super().__init__()
         self.cfg = load_config(config_path)
+        if render_mode is not None and render_mode not in self.metadata["render_modes"]:
+            raise ValueError(f"render_mode must be one of {self.metadata['render_modes']} "
+                             f"or None, got {render_mode!r}")
+        self.render_mode = render_mode
+        self.metadata = {**self.metadata, "render_fps": self.cfg["render"]["fps"]}
+        self.frame_every_s = self.cfg["render"]["frame_every_s"]
+        self._renderer = None              # created on the first frame (render_v2.py)
+        self._frames = []
         self.layout = load_layout(layout_path) if layout_path else load_layout()
         lay = self.layout
 
@@ -233,6 +250,33 @@ class WarehouseEnvV2(gym.Env):
                 mask[r * self.per_robot + k] = 1
         return mask
 
+    def render(self):
+        """Gymnasium render. Drawing only reads the env state; it never changes it."""
+        if self.render_mode == "rgb_array":
+            return self._get_renderer().draw()
+        if self.render_mode == "rgb_array_list":
+            frames, self._frames = self._frames, []
+            return frames
+        return None            # "human" draws during step(); None draws nothing
+
+    def close(self):
+        if self._renderer is not None:
+            self._renderer.close()
+            self._renderer = None
+
+    def _get_renderer(self):
+        if self._renderer is None:
+            from ai.envs.render_v2 import WarehouseRenderer    # matplotlib only when rendering
+            self._renderer = WarehouseRenderer(self, self.render_mode)
+        return self._renderer
+
+    def _capture_frame(self):
+        """Called every frame_every_s simulated seconds (and at the start of the day)."""
+        if self.render_mode == "human":
+            self._get_renderer().draw()
+        elif self.render_mode == "rgb_array_list":
+            self._frames.append(self._get_renderer().draw())
+
     # ------------------------------------------------------------------
     # Setup helpers
     # ------------------------------------------------------------------
@@ -340,6 +384,9 @@ class WarehouseEnvV2(gym.Env):
             self.robots.append({"pos": cell, "plan": deque(), "queue": deque(),
                                 "parking": False, "park_cell": cell, "wait_s": 0,
                                 "distance": 0})
+        self.total_reward = 0.0    # sum of the waiting cost since the day started (shown by render)
+        self._frames = []
+        self._capture_frame()
 
         status, _ = self._run_until_decision()
         self._done = status != "decision"
@@ -359,7 +406,9 @@ class WarehouseEnvV2(gym.Env):
             if self.t >= self.cfg["time"]["max_episode_s"]:
                 return "truncated", reward
 
-            reward -= self._waiting_cost_per_second()
+            cost = self._waiting_cost_per_second()
+            reward -= cost
+            self.total_reward -= cost
             backlog = len(self.pickup_queue)
             self.backlog_sum += backlog
             self.backlog_max = max(self.backlog_max, backlog)
@@ -367,6 +416,8 @@ class WarehouseEnvV2(gym.Env):
             for r in range(self.n_robots):
                 self._robot_tick(r)
             self.t += 1
+            if self.t % self.frame_every_s == 0:
+                self._capture_frame()
 
     def _find_decision(self):
         """Door boxes first (customers cost more), then storage."""
