@@ -1,0 +1,47 @@
+# b16_x_n10.yaml - explore: ONE model for normal and crushing days (task B16, owner: Baraa)
+# Change from b16_x_n1.yaml: n_step 10 (DQfD paper value).
+env: v3_arrival_log           # arrival time per robot, log scale (ai/envs/obs_variants.py)
+env_configs: [null, ai/configs/env_v3_crushing.yaml]   # normal days (env's own config) + crushing days, in turn
+device: cuda                  # cuda (GPU) or cpu
+deterministic: true           # same seed -> same result on the GPU
+seed: 0
+
+network:
+  hidden: 32                  # filters per hidden layer
+  dilations: [1, 2, 4, 8]     # reach 1+2+4+8 = 15 cells
+
+training:
+  episodes: 1000              # training days after pretraining (half normal, half crushing)
+  train_seed_start: 1000      # training days: seeds 1000, 1001, ...
+  gamma: 0.99
+  reward_scale: 0.01          # rewards x 0.1 when stored: Q stays small next to the margin (Mohammed)
+  n_step: 10                  # rewards summed before the target uses the net's estimate
+  lr: 0.0001
+  double_dqn: true
+  split_batch_reward: true    # same-second decisions share the batch cost (M15)
+  batch_size: 64
+  buffer_capacity: 50000
+  learning_starts: 200
+  target_sync_every: 500
+  epsilon:
+    start: 0.1
+    end: 0.02
+    decay_episodes: 300
+
+dqfd:
+  enabled: true
+  demo_days: 60               # baseline days per env (normal + crushing = 120 days)
+  demo_seed_start: 5000
+  pretrain_steps: 10000
+  demo_per_batch: 16
+  margin: 0.8
+  margin_weight: 1.0          # paper value; reward_scale keeps TD from covering it
+  finetune_margin_weight: 1.0
+
+evaluation:
+  every_episodes: 50
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]   # on each env (20 days); score = mean % vs baseline
+
+output:
+  model: ai/models/b16_x_n10_best.pt
+  log: ai/results/b16_x_n10_log.csv

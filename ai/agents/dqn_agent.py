@@ -61,7 +61,7 @@ class DQNAgent:
         else:
             parts = [np.concatenate([d, b]) for d, b in zip(demo_batch, batch)]
             n_demo = len(demo_batch[2])
-        obs, masks, actions, rewards, next_obs, next_masks, dones = (
+        obs, masks, actions, rewards, next_obs, next_masks, dones, steps = (
             torch.as_tensor(x, device=self.device) for x in parts)
         rows = torch.arange(len(actions), device=self.device)
 
@@ -69,7 +69,8 @@ class DQNAgent:
         q_all = action_q_values(self.online(obs), self.action_cells)
         q = q_all[rows, actions]
 
-        # Target: reward + γ × value of the best allowed next action (target network, no training).
+        # Target: reward + γ^steps × value of the best allowed next action (target network, no
+        # training). steps = 1 for ordinary transitions, n for n-step returns.
         with torch.no_grad():
             next_masks[next_masks.sum(dim=1) == 0] = 1   # no next decision: open all actions
             next_q = action_q_values(self.target(next_obs), self.action_cells)
@@ -79,7 +80,7 @@ class DQNAgent:
                 next_best = next_q[rows, next_actions]
             else:
                 next_best = masked(next_q, next_masks).max(dim=1).values
-            y = rewards + self.gamma * (1 - dones) * next_best
+            y = rewards + self.gamma ** steps * (1 - dones) * next_best
 
         loss = nn.functional.smooth_l1_loss(q, y)   # Huber loss
 
