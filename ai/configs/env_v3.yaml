@@ -13,6 +13,9 @@ robots:
     charge_per_second: 2.0    # battery gained per second at the charger
     low_threshold: 20.0       # if below this, drop tasks and go charge
     charge_until: 95.0         # stop charging and leave the station at this %
+    idle_charge_below: 70.0   # R1: a robot with no work below this goes to a free charger
+    leave_charger_at: 80.0    # R2: a charging robot with work waiting leaves at this %
+                              # (sweep 2026-12-12, rule baseline, days 0-9, 20/h and 40/h)
 
 observation:
   busy_scale_tasks: 8         # busy channel = seconds until free / (this x longest single task),

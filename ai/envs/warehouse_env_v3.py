@@ -82,6 +82,16 @@ def load_config(path=DEFAULT_CONFIG_PATH):
             raise ValueError("robots.battery must satisfy 0 <= low_threshold < charge_until <= max_capacity")
         if bat["max_capacity"] <= 0:
             raise ValueError("robots.battery.max_capacity must be > 0")
+        # Optional charging rules (2026-12-12); absent = the original rule.
+        if "idle_charge_below" in bat and not (
+                _is_num(bat["idle_charge_below"])
+                and 0 <= bat["idle_charge_below"] <= bat["charge_until"]):
+            raise ValueError("robots.battery.idle_charge_below must be a number in [0, charge_until]")
+        if "leave_charger_at" in bat and not (
+                _is_num(bat["leave_charger_at"])
+                and bat["low_threshold"] <= bat["leave_charger_at"] <= bat["charge_until"]):
+            raise ValueError("robots.battery.leave_charger_at must be a number in "
+                             "[low_threshold, charge_until]")
     else:
         battery = robots.get("battery_placeholder", 1.0)
         if not _is_num(battery) or not 0.0 <= battery <= 1.0:
@@ -648,6 +658,17 @@ class WarehouseEnvV3(gym.Env):
         bat_cfg = self.cfg["robots"].get("battery")
         if bat_cfg:
             if robot["pos"] in self.charger_cells and robot["battery"] < bat_cfg["charge_until"]:
+                # R2 (interruptible charging): work waits and the battery is high enough -> leave.
+                leave_at = bat_cfg.get("leave_charger_at")
+                if (leave_at is not None and robot["queue"] and not self.rule_retrieval
+                        and robot["battery"] >= leave_at):
+                    if self.charger_owner.get(robot["pos"]) == r:
+                        del self.charger_owner[robot["pos"]]
+                    task = robot["queue"].popleft()
+                    self._release_parking(r)
+                    steps, _ = self._task_steps(task, robot["pos"])
+                    robot["plan"].extend(steps)
+                    return
                 owner = self.charger_owner.get(robot["pos"])
                 if owner is None or owner == r:
                     self.charger_owner[robot["pos"]] = r
@@ -659,6 +680,14 @@ class WarehouseEnvV3(gym.Env):
                 if self.charger_owner.get(robot["pos"]) == r:
                     del self.charger_owner[robot["pos"]]
             if robot["battery"] < bat_cfg["low_threshold"]:
+                self._go_charge(r)
+                return
+            # R1 (opportunistic charging): no work, battery below the idle limit,
+            # a charger is free -> charge instead of parking.
+            idle_below = bat_cfg.get("idle_charge_below")
+            if (idle_below is not None and not self._has_work(r)
+                    and robot["battery"] < idle_below
+                    and any(c not in self.charger_owner for c in self.charger_cells)):
                 self._go_charge(r)
                 return
 
@@ -785,7 +814,9 @@ class WarehouseEnvV3(gym.Env):
             total += sum(step[0] for step in steps)
             
         bat_cfg = self.cfg["robots"].get("battery")
-        if bat_cfg:
+        # With R2 a robot at or above leave_charger_at does not finish its charge.
+        leave_at = bat_cfg.get("leave_charger_at") if bat_cfg else None
+        if bat_cfg and not (leave_at is not None and robot["battery"] >= leave_at):
             has_charge = any(step[2] == "charge" for step in robot["plan"])
             if has_charge or (robot["pos"] in self.charger_cells and robot["battery"] < bat_cfg["charge_until"]):
                 walk_cells = sum(1 for step in robot["plan"] if step[1] is not None)
