@@ -27,7 +27,7 @@ time:
   load_pickup_s: 10           # take a box at the pickup point
   shelf_handling_s: [10, 20]  # put or take a box, per shelf level (lower, upper)
   unload_door_s: 10           # leave a box at the delivery door
-  max_episode_s: 10800        # time limit (3 h), same as v1
+  max_episode_s: 21600          # time limit (6 h): every reasonable day ends by delivering all
 
 reward:
   customer_wait_per_min: 1.0  # each customer waiting at the door
