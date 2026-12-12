@@ -24,10 +24,12 @@ def main():
     parser.add_argument("--model", required=True)
     parser.add_argument("--days", type=int, default=20)
     parser.add_argument("--seed-start", type=int, default=6000)
+    parser.add_argument("--env-config", default=None,
+                        help="env YAML (e.g. ai/configs/env_v3_crushing.yaml); default: the env's own")
     args = parser.parse_args()
 
     cfg = torch.load(args.model, map_location="cpu")["config"]
-    env = ENVS[cfg["env"]]()
+    env = ENVS[cfg["env"]](**({"config_path": args.env_config} if args.env_config else {}))
     agent, _ = load_agent(args.model, env)
     player = RuleBaseline(env)
     e = env.unwrapped

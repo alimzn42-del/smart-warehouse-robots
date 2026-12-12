@@ -75,6 +75,7 @@ class BusyDistanceV3(BusyEverywhereV3):
             grid[y, x] = min(dist.get(c, self.distance_norm) for c in cells)
         return np.minimum(grid / self.distance_norm, 1.0)
 
+
 class ArrivalV3(WarehouseEnvV3):
     """Experiment D (B16): busy_r = robot r's arrival time at the box of the pending decision,
     on the whole channel. Arrival = seconds until free + walk from where it will be free,
@@ -93,8 +94,14 @@ class ArrivalV3(WarehouseEnvV3):
         k = box["slot"] if box["state"] == "stored" else self.pickup_k
         targets = self._rule._box_cells(k)
         for r in range(self.n_robots):
-            obs[self.ch[f"busy_{r}"]] = min(self._rule._arrival_s(r, targets) / self._arrival_norm, 1.0)
+            obs[self.ch[f"busy_{r}"]] = self._scale(self._rule._arrival_s(r, targets))
         return obs
+
+    def _scale(self, seconds):
+        """Arrival seconds -> channel value: one longest task = 1.0, longer is clipped."""
+        return min(seconds / self._arrival_norm, 1.0)
+
+
 class ArrivalTimeV3(ArrivalV3):
     """Experiment E (B16): v3_arrival + one channel with the time of day.
     Q is close to the waiting cost left in the day, which depends on the hour; without it the
@@ -118,6 +125,17 @@ class ArrivalTimeV3(ArrivalV3):
         obs[:len(base)] = base
         obs[self.ch["time_of_day"]] = min(self.t / self.TIME_SCALE_S, 1.0)
         return obs
+
+
+class ArrivalLogV3(ArrivalV3):
+    """Experiment F (B16, Mohammed's point 3): v3_arrival with a log scale, so long queues
+    (crushing days) are not all clipped to 1. value = log(1 + t/30) / log(1 + 1200/30)."""
+
+    def _scale(self, seconds):
+        return min(np.log1p(seconds / 30) / np.log1p(1200 / 30), 1.0)
+
+
 ENVS = {"v2": WarehouseEnvV2, "v3": WarehouseEnvV3,
         "v3_busy": BusyEverywhereV3, "v3_busy_dist": BusyDistanceV3,
-        "v3_arrival": ArrivalV3, "v3_arrival_time": ArrivalTimeV3}
+        "v3_arrival": ArrivalV3, "v3_arrival_time": ArrivalTimeV3,
+        "v3_arrival_log": ArrivalLogV3}

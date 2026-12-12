@@ -9,9 +9,14 @@ DQfD (section `dqfd:` of the config, Hester et al. 2018):
     1. the rule baseline plays demo_days days; its decisions are kept in a separate buffer
     2. pretraining on those decisions only: TD loss + large-margin loss
     3. normal training; every batch has demo_per_batch demo decisions (margin loss on them only)
+    init_model (optional): start from a saved pretrained net instead of step 2, so several
+    fine-tuning runs start from the very same net.
+env_config (optional): env YAML for demos, training and evaluation (e.g. crushing days);
+default: the env's own config.
 """
 import argparse
 import csv
+import os
 import time
 from pathlib import Path
 
@@ -61,10 +66,15 @@ def main():
     if device == "cuda" and not torch.cuda.is_available():
         print("CUDA not available: using cpu")
         device = "cpu"
+    if cfg.get("deterministic", True):          # same seed -> same result, also on the GPU
+        os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+        torch.use_deterministic_algorithms(True)
+        torch.backends.cudnn.benchmark = False
     torch.manual_seed(cfg["seed"])
     rng = np.random.default_rng(cfg["seed"])
 
-    env = ENVS[cfg["env"]]()
+    env_kwargs = {"config_path": REPO_ROOT / cfg["env_config"]} if cfg.get("env_config") else {}
+    env = ENVS[cfg["env"]](**env_kwargs)
     agent = DQNAgent(env, cfg["network"]["hidden"], cfg["network"]["dilations"],
                      tr["gamma"], tr["lr"], tr.get("double_dqn", False), device)
     buffer = ReplayBuffer(tr["buffer_capacity"], env.observation_space.shape,
@@ -87,13 +97,19 @@ def main():
     if dq["enabled"]:
         demos = collect_demos(env, dq["demo_days"], dq["demo_seed_start"], cfg["seed"], split)
         print(f"demos: {len(demos)} baseline decisions from {dq['demo_days']} days")
-        for step in range(1, dq["pretrain_steps"] + 1):
-            agent.learn(None, demos.sample(tr["batch_size"]), dq["margin"], dq["margin_weight"])
-            if step % tr["target_sync_every"] == 0:
-                agent.sync_target()
-            if step % 1000 == 0 or step == dq["pretrain_steps"]:
-                accuracy = agent.imitation_accuracy(demos.sample(2000))
-                print(f"pretrain step {step}: imitation accuracy {accuracy:.1%}")
+        if dq.get("init_model"):
+            init = torch.load(REPO_ROOT / dq["init_model"], map_location=device)
+            agent.online.load_state_dict(init["model"])
+            agent.sync_target()
+            print(f"start from {dq['init_model']} (no pretraining)")
+        else:
+            for step in range(1, dq["pretrain_steps"] + 1):
+                agent.learn(None, demos.sample(tr["batch_size"]), dq["margin"], dq["margin_weight"])
+                if step % tr["target_sync_every"] == 0:
+                    agent.sync_target()
+                if step % 1000 == 0 or step == dq["pretrain_steps"]:
+                    accuracy = agent.imitation_accuracy(demos.sample(2000))
+                    print(f"pretrain step {step}: imitation accuracy {accuracy:.1%}")
         best = evaluate(agent, env, ev["seeds"], rng)
         torch.save({"model": agent.online.state_dict(), "config": cfg,
                     "episode": -1, "eval_reward": best}, model_path)
@@ -125,13 +141,15 @@ def main():
                 for p in pending:
                     buffer.add(*p)
                     if len(buffer) >= tr["learning_starts"]:
+                        cql_alpha = tr.get("cql_alpha", 0.0)
                         if demos is None:
-                            losses.append(agent.learn(buffer.sample(tr["batch_size"])))
+                            losses.append(agent.learn(buffer.sample(tr["batch_size"]),
+                                                      cql_alpha=cql_alpha))
                         else:
                             k = dq["demo_per_batch"]
                             losses.append(agent.learn(
                                 buffer.sample(tr["batch_size"] - k), demos.sample(k), dq["margin"],
-                                dq.get("finetune_margin_weight", dq["margin_weight"])))
+                                dq.get("finetune_margin_weight", dq["margin_weight"]), cql_alpha))
                         learn_steps += 1
                         if learn_steps % tr["target_sync_every"] == 0:
                             agent.sync_target()
