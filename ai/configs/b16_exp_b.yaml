@@ -1,0 +1,41 @@
+# b16_exp_b.yaml - DQfD + arrival, more exploration after pretraining (task B16, owner: Baraa)
+# Only change from b16_dqfd_arrival.yaml: epsilon start 0.3
+env: v3_arrival               # grid env (names in ai/envs/obs_variants.py)
+device: cuda                  # cuda (GPU) or cpu
+seed: 0                       # agent randomness (ε choices, buffer sampling, weights)
+
+network:
+  hidden: 32                  # filters per hidden layer
+  dilations: [1, 2, 4, 8]     # one 3x3 layer per value; reach 1+2+4+8 = 15 cells
+
+training:
+  episodes: 1000              # days of training after the pretraining
+  train_seed_start: 1000      # training days are seeds 1000, 1001, ... (never the eval days)
+  gamma: 0.99                 # discount per decision (~100 decisions ahead, about one day)
+  lr: 0.0001                  # Adam step size
+  double_dqn: true            # online net picks the next action, target net gives its value
+  batch_size: 64
+  buffer_capacity: 50000      # transitions kept (~1.35 GB)
+  learning_starts: 200        # own transitions before learning from them (demos fill the rest)
+  target_sync_every: 500      # learning steps between two target network copies
+  epsilon:
+    start: 0.3                # more exploration than 0.1: try more alternatives to the baseline
+    end: 0.02
+    decay_episodes: 300
+
+dqfd:
+  enabled: true
+  demo_days: 100              # rule baseline days stored as demonstrations (~9,000 decisions)
+  demo_seed_start: 5000       # seeds 5000-5099: not training, not model choice (0-9), not final test (100-109)
+  pretrain_steps: 10000       # learning steps on demos only, before playing
+  demo_per_batch: 16          # demo decisions in every batch of 64 during normal training
+  margin: 0.8                 # the baseline's action must beat the others by this much (paper value)
+  margin_weight: 1.0          # λ: weight of the margin loss next to the TD loss (paper value)
+
+evaluation:
+  every_episodes: 20          # evaluate the greedy policy (ε = 0) every N training days
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]   # model choice; final RL vs baseline numbers use other days
+
+output:
+  model: ai/models/b16_exp_b_best.pt      # best model by mean evaluation reward
+  log: ai/results/b16_exp_b_log.csv       # one row per training day

@@ -1,0 +1,31 @@
+# b16_dqn.yaml - DQN training settings (task B16, owner: Baraa)
+env: v3                       # grid env (names in ai/envs/obs_variants.py)
+device: cuda                  # cuda (GPU) or cpu
+seed: 0                       # agent randomness (ε choices, buffer sampling, weights)
+
+network:
+  hidden: 32                  # filters per hidden layer
+  dilations: [1, 2, 4, 8]     # one 3x3 layer per value; reach 1+2+4+8 = 15 cells
+
+training:
+  episodes: 3000              # days of training (timing run: ~1.5 s per day)
+  train_seed_start: 1000      # training days are seeds 1000, 1001, ... (never the eval days)
+  gamma: 0.99                 # discount per decision (~100 decisions ahead, about one day)
+  lr: 0.0001                  # Adam step size
+  double_dqn: true            # online net picks the next action, target net gives its value
+  batch_size: 64
+  buffer_capacity: 50000      # transitions kept (~1.35 GB)
+  learning_starts: 1000       # transitions stored before the first learning step
+  target_sync_every: 500      # learning steps between two target network copies
+  epsilon:
+    start: 1.0
+    end: 0.05
+    decay_episodes: 2000      # ε reaches `end` here (about 2/3 of the episodes)
+
+evaluation:
+  every_episodes: 20          # evaluate the greedy policy (ε = 0) every N training days
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]   # model choice; final RL vs baseline numbers use other days
+
+output:
+  model: ai/models/b16_double_best.pt     # best model by mean evaluation reward
+  log: ai/results/b16_double_log.csv      # one row per training day

@@ -3,6 +3,12 @@
 Run from the repo root:
     python -m ai.agents.train_dqn             # full training, settings in ai/configs/b16_dqn.yaml
     python -m ai.agents.train_dqn --quick     # 4 short days: checks every part runs, and the time per day
+    python -m ai.agents.train_dqn --config ai/configs/b16_dqfd.yaml   # DQfD: start from the baseline
+
+DQfD (section `dqfd:` of the config, Hester et al. 2018):
+    1. the rule baseline plays demo_days days; its decisions are kept in a separate buffer
+    2. pretraining on those decisions only: TD loss + large-margin loss
+    3. normal training; every batch has demo_per_batch demo decisions (margin loss on them only)
 """
 import argparse
 import csv
@@ -13,6 +19,7 @@ import numpy as np
 import torch
 import yaml
 
+from ai.agents.demos import collect_demos
 from ai.agents.dqn_agent import DQNAgent, linear_epsilon
 from ai.agents.replay_buffer import ReplayBuffer
 from ai.envs.obs_variants import ENVS
@@ -43,9 +50,12 @@ def main():
     args = parser.parse_args()
     cfg = yaml.safe_load(open(args.config))
     tr, ev = cfg["training"], cfg["evaluation"]
+    dq = cfg.get("dqfd", {"enabled": False})
     if args.quick:
         tr.update(episodes=4, learning_starts=100, target_sync_every=50)
         ev.update(every_episodes=2, seeds=ev["seeds"][:2])
+        if dq["enabled"]:
+            dq.update(demo_days=2, pretrain_steps=200)
 
     device = cfg["device"]
     if device == "cuda" and not torch.cuda.is_available():
@@ -56,13 +66,13 @@ def main():
 
     env = ENVS[cfg["env"]]()
     agent = DQNAgent(env, cfg["network"]["hidden"], cfg["network"]["dilations"],
-                     tr["gamma"], tr["lr"], device)
+                     tr["gamma"], tr["lr"], tr.get("double_dqn", False), device)
     buffer = ReplayBuffer(tr["buffer_capacity"], env.observation_space.shape,
                           env.action_space.n, seed=cfg["seed"])
 
     model_path, log_path = REPO_ROOT / cfg["output"]["model"], REPO_ROOT / cfg["output"]["log"]
     model_path.parent.mkdir(parents=True, exist_ok=True)
-    checkpoint_dir = model_path.parent / "checkpoints"      # one model per evaluation (M15)
+    checkpoint_dir = model_path.parent / "checkpoints" / model_path.stem   # one folder per run (M15)
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
     log_path.parent.mkdir(parents=True, exist_ok=True)
     log = open(log_path, "w", newline="")
@@ -71,6 +81,24 @@ def main():
                      "eval_reward", "seconds"])
 
     learn_steps, best = 0, -np.inf
+
+    demos = None
+    if dq["enabled"]:
+        demos = collect_demos(env, dq["demo_days"], dq["demo_seed_start"], cfg["seed"])
+        print(f"demos: {len(demos)} baseline decisions from {dq['demo_days']} days")
+        for step in range(1, dq["pretrain_steps"] + 1):
+            agent.learn(None, demos.sample(tr["batch_size"]), dq["margin"], dq["margin_weight"])
+            if step % tr["target_sync_every"] == 0:
+                agent.sync_target()
+            if step % 1000 == 0 or step == dq["pretrain_steps"]:
+                accuracy = agent.imitation_accuracy(demos.sample(2000))
+                print(f"pretrain step {step}: imitation accuracy {accuracy:.1%}")
+        best = evaluate(agent, env, ev["seeds"], rng)
+        torch.save({"model": agent.online.state_dict(), "config": cfg,
+                    "episode": -1, "eval_reward": best}, model_path)
+        torch.save({"model": agent.online.state_dict(), "config": cfg,
+                    "episode": -1, "eval_reward": best}, checkpoint_dir / "pretrained.pt")
+        print(f"after pretraining: eval reward {best:.2f}")
     for episode in range(tr["episodes"]):
         start = time.time()
         eps = linear_epsilon(episode, tr["epsilon"]["start"], tr["epsilon"]["end"],
@@ -78,11 +106,18 @@ def main():
         obs, info = env.reset(seed=tr["train_seed_start"] + episode)
         total, decisions, losses, done = 0.0, 0, [], False
         while not done:
-            action = agent.act(obs, info["action_mask"], eps, rng)
+            mask = info["action_mask"]
+            action = agent.act(obs, mask, eps, rng)
             next_obs, reward, terminated, truncated, info = env.step(action)
-            buffer.add(obs, action, reward, next_obs, info["action_mask"], terminated)
+            buffer.add(obs, mask, action, reward, next_obs, info["action_mask"], terminated)
             if len(buffer) >= tr["learning_starts"]:
-                losses.append(agent.learn(buffer.sample(tr["batch_size"])))
+                if demos is None:
+                    losses.append(agent.learn(buffer.sample(tr["batch_size"])))
+                else:
+                    k = dq["demo_per_batch"]
+                    losses.append(agent.learn(buffer.sample(tr["batch_size"] - k), demos.sample(k),
+                                              dq["margin"],
+                                              dq.get("finetune_margin_weight", dq["margin_weight"])))
                 learn_steps += 1
                 if learn_steps % tr["target_sync_every"] == 0:
                     agent.sync_target()
