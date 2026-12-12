@@ -71,23 +71,36 @@ def main():
                      "eval_reward", "seconds"])
 
     learn_steps, best = 0, -np.inf
+    split = tr.get("split_batch_reward", False)      # M15 experiment D (off = original)
     for episode in range(tr["episodes"]):
         start = time.time()
         eps = linear_epsilon(episode, tr["epsilon"]["start"], tr["epsilon"]["end"],
                              tr["epsilon"]["decay_episodes"])
         obs, info = env.reset(seed=tr["train_seed_start"] + episode)
         total, decisions, losses, done = 0.0, 0, [], False
+        pending = []      # decisions taken in the same second, reward not shared out yet
         while not done:
+            t0 = info["time_s"]
             action = agent.act(obs, info["action_mask"], eps, rng)
             next_obs, reward, terminated, truncated, info = env.step(action)
-            buffer.add(obs, action, reward, next_obs, info["action_mask"], terminated)
-            if len(buffer) >= tr["learning_starts"]:
-                losses.append(agent.learn(buffer.sample(tr["batch_size"])))
-                learn_steps += 1
-                if learn_steps % tr["target_sync_every"] == 0:
-                    agent.sync_target()
-            obs, total, decisions = next_obs, total + reward, decisions + 1
             done = terminated or truncated
+            pending.append([obs, action, reward, next_obs, info["action_mask"], terminated])
+            # A batch ends when the clock moves (or the day ends). With split_batch_reward,
+            # its cost is shared equally by all its decisions, not given to the last one.
+            if not split or info["time_s"] != t0 or done:
+                if split:
+                    share = sum(p[2] for p in pending) / len(pending)
+                    for p in pending:
+                        p[2] = share
+                for p in pending:
+                    buffer.add(*p)
+                    if len(buffer) >= tr["learning_starts"]:
+                        losses.append(agent.learn(buffer.sample(tr["batch_size"])))
+                        learn_steps += 1
+                        if learn_steps % tr["target_sync_every"] == 0:
+                            agent.sync_target()
+                pending = []
+            obs, total, decisions = next_obs, total + reward, decisions + 1
 
         eval_reward = ""
         if (episode + 1) % ev["every_episodes"] == 0:
