@@ -19,7 +19,10 @@ import torch
 
 from ai.agents.dqn_agent import DQNAgent
 from ai.baselines.rule_baseline import RuleBaseline
-from ai.baselines.run_baseline import ENVS, RESULTS_DIR, run_episode
+from ai.baselines.run_baseline import ENVS as BASELINE_ENVS, RESULTS_DIR, run_episode
+from ai.envs.obs_variants import ENVS as OBS_ENVS
+
+ENVS = {**BASELINE_ENVS, **OBS_ENVS}
 from ai.metrics.episode_metrics import episode_metrics, write_csv
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -164,9 +167,11 @@ def plot_results(rule_rows, rl_rows, out_dir, env_name):
 
 
 def evaluate(env_name="v3", model_path=DEFAULT_MODEL, seeds=None,
-             out_dir=DEFAULT_OUT_DIR, csv_path=None):
+             out_dir=DEFAULT_OUT_DIR, csv_path=None, env_config=None):
     seeds = list(DEFAULT_SEEDS if seeds is None else seeds)
-    env = ENVS[env_name]()
+    ckpt = torch.load(model_path, map_location="cpu", weights_only=False)
+    resolved_env = ckpt.get("config", {}).get("env", env_name)
+    env = ENVS[resolved_env](**({"config_path": env_config} if env_config else {}))
     rule_player = RuleBaseline(env)
     rl_player = load_rl_player(env, model_path)
 
@@ -202,8 +207,9 @@ def main():
                         help="seeds to evaluate (default: 100-109)")
     parser.add_argument("--out-dir", default=str(DEFAULT_OUT_DIR), help="folder for table and plots")
     parser.add_argument("--csv", default=None, help="raw CSV output path")
+    parser.add_argument("--env-config", default=None, help="optional env YAML override")
     args = parser.parse_args()
-    evaluate(args.env, Path(args.model), args.seeds, Path(args.out_dir), args.csv)
+    evaluate(args.env, Path(args.model), args.seeds, Path(args.out_dir), args.csv, args.env_config)
 
 
 if __name__ == "__main__":
