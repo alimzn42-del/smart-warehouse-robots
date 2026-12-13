@@ -1,4 +1,4 @@
-"""DQN agent (task B16): online and target Q-networks, ε-greedy, Double DQN, DQfD margin loss."""
+"""DQN agent (task B16): online and target Q-networks, ε-greedy, Double DQN, DQfD margin loss, CQL."""
 import copy
 
 import numpy as np
@@ -43,13 +43,16 @@ class DQNAgent:
             q = action_q_values(self.online(obs_t), self.action_cells)
             return int(masked(q, mask_t).argmax())
 
-    def learn(self, batch, demo_batch=None, margin=0.8, margin_weight=1.0):
+    def learn(self, batch, demo_batch=None, margin=0.8, margin_weight=1.0, cql_alpha=0.0):
         """One gradient step. Returns the loss value.
 
         batch: transitions from the replay buffer (None = demonstrations only).
         demo_batch: transitions of the rule baseline (DQfD). They get the TD loss like the
         others, plus the large-margin loss: the baseline's action must beat every other
         allowed action by at least `margin`.
+        cql_alpha > 0 adds the conservative (CQL) term on every transition: a soft max of all
+        allowed Q-values is pushed down and the Q of the action taken is pushed up, so actions
+        never taken cannot keep high values that the max in the target would pick.
         """
         if demo_batch is None:
             parts, n_demo = batch, 0
@@ -88,6 +91,10 @@ class DQNAgent:
             plus[demo_rows, actions[:n_demo]] = 0.0
             best = masked(q_demo + plus, masks[:n_demo]).max(dim=1).values
             loss = loss + margin_weight * (best - q[:n_demo]).mean()
+
+        if cql_alpha:
+            cql = (torch.logsumexp(masked(q_all, masks), dim=1) - q).mean()
+            loss = loss + cql_alpha * cql
 
         self.optimizer.zero_grad()
         loss.backward()
