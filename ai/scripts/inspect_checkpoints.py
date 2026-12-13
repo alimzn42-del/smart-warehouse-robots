@@ -30,7 +30,7 @@ def load_agent(path, env):
     """Saved model -> DQN agent with its weights, and the saved dictionary."""
     ckpt = torch.load(path, map_location="cpu")
     net = ckpt["config"]["network"]
-    agent = DQNAgent(env, net["hidden"], net["dilations"])
+    agent = DQNAgent(env, net["hidden"], net["dilations"], network=net)
     agent.online.load_state_dict(ckpt["model"])
     return agent, ckpt
 

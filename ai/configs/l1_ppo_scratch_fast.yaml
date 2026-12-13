@@ -1,0 +1,43 @@
+# l1_ppo.yaml - PPO on the L1 base (learning track, owner: Mohammed)
+# Same frame as l1_dqfd_ref.yaml (env, network, day types, days, reward scale, eval days);
+# only the learning method changes: behaviour cloning + PPO instead of DQfD.
+env: v3_arrival_log           # arrival time per robot, log scale (ai/envs/obs_variants.py)
+env_configs: [ai/configs/env_v3_calm.yaml, ai/configs/env_v3.yaml, ai/configs/env_v3_crushing.yaml]
+device: cuda
+deterministic: true
+seed: 0
+
+network:
+  hidden: 32
+  dilations: [1, 2, 4, 8]
+
+bc:                           # behaviour cloning before PPO (the DQfD pretraining's place)
+  demo_days: 40               # baseline days per env (3 day types = 120 days)
+  demo_seed_start: 5000
+  steps: 0
+  batch_size: 64
+  value_coef: 0.5             # critic learns the baseline's returns at the same time
+
+ppo:
+  days: 1200                  # training days (400 per day type), as the DQfD reference
+  days_per_update: 6          # 2 days of each type per update
+  train_seed_start: 1000
+  gamma: 0.99
+  gae_lambda: 0.95
+  reward_scale: 0.1
+  split_batch_reward: true
+  lr: 0.0003
+  epochs: 10
+  minibatch_size: 64
+  clip: 0.2
+  value_coef: 0.5
+  entropy_coef: 0.01
+  max_grad_norm: 0.5
+
+evaluation:
+  every_updates: 10           # every 60 training days
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]   # on each env (30 days); score = mean % vs baseline
+
+output:
+  model: ai/models/l1_ppo_scratch_fast_best.pt
+  log: ai/results/l1_ppo_scratch_fast_log.csv

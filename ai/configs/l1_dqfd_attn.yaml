@@ -1,0 +1,51 @@
+# l1_dqfd_attn.yaml - DQfD with the attention network (learning track L1, owner: Mohammed)
+# Same as l1_dqfd_ref.yaml; only the network changes: attention over the grid cells.
+env: v3_arrival_log           # arrival time per robot, log scale (ai/envs/obs_variants.py)
+env_configs: [ai/configs/env_v3_calm.yaml, ai/configs/env_v3.yaml, ai/configs/env_v3_crushing.yaml]
+device: cuda                  # cuda (GPU) or cpu
+deterministic: true           # same seed -> same result on the GPU
+seed: 0
+
+network:
+  type: attention             # every grid cell is a token (ai/agents/networks.py)
+  d_model: 64                 # numbers per token
+  layers: 3                   # attention layers
+  heads: 4                    # attention heads per layer
+  hidden: 32                  # CNN only (not used here; read by the scripts)
+  dilations: [1, 2, 4, 8]     # CNN only (not used here; read by the scripts)
+
+training:
+  episodes: 1200              # training days after pretraining (400 per day type)
+  train_seed_start: 1000      # training days: seeds 1000, 1001, ...
+  gamma: 0.99
+  reward_scale: 0.1           # rewards x 0.1 when stored: Q stays small next to the margin
+  n_step: 1
+  lr: 0.0001
+  double_dqn: true
+  split_batch_reward: true    # same-second decisions share the batch cost (M15)
+  batch_size: 64
+  buffer_capacity: 50000
+  learning_starts: 200
+  target_sync_every: 500
+  epsilon:
+    start: 0.1
+    end: 0.02
+    decay_episodes: 300
+
+dqfd:
+  enabled: true
+  demo_days: 40               # baseline days per env (3 day types = 120 days)
+  demo_seed_start: 5000
+  pretrain_steps: 10000
+  demo_per_batch: 16
+  margin: 0.8
+  margin_weight: 1.0
+  finetune_margin_weight: 1.0
+
+evaluation:
+  every_episodes: 50
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]   # on each env (30 days); score = mean % vs baseline
+
+output:
+  model: ai/models/l1_dqfd_attn_best.pt
+  log: ai/results/l1_dqfd_attn_log.csv

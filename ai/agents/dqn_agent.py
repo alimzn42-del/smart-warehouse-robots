@@ -1,11 +1,13 @@
-"""DQN agent (task B16): online and target Q-networks, ε-greedy, Double DQN, DQfD margin loss, CQL."""
+"""DQN agent (task B16): online and target Q-networks, ε-greedy, Double DQN, DQfD margin loss, CQL.
+network (L1): the `network:` config section; type cnn (default) or attention (ai/agents/networks.py)."""
 import copy
 
 import numpy as np
 import torch
 from torch import nn
 
-from ai.agents.q_network import QNetwork, action_q_values, masked
+from ai.agents.networks import build_q_network
+from ai.agents.q_network import action_q_values, masked
 
 
 def linear_epsilon(episode, start, end, decay_episodes):
@@ -17,10 +19,10 @@ def linear_epsilon(episode, start, end, decay_episodes):
 
 class DQNAgent:
     def __init__(self, env, hidden=32, dilations=(1, 2, 4, 8), gamma=0.99, lr=1e-4,
-                 double=False, device="cpu"):
+                 double=False, device="cpu", network=None):
         self.device = torch.device(device)
-        self.online = QNetwork(env.observation_space.shape[0], env.n_q_channels,
-                               hidden, dilations).to(self.device)
+        network = network or {"hidden": hidden, "dilations": dilations}
+        self.online = build_q_network(env, network).to(self.device)
         self.target = copy.deepcopy(self.online)
         self.target.requires_grad_(False)
         self.action_cells = torch.as_tensor(env.action_cells, device=self.device)

@@ -10,6 +10,8 @@ Same frame as the DQfD reference (l1_dqfd_ref.yaml), only the learning method ch
        critic learns the baseline's discounted return from each state
     3. PPO: the envs take turns day by day; every days_per_update days the advantages are
        computed (GAE) and the net is updated `epochs` times on those days (clip 0.2)
+    bc_coef (optional, default 0): during PPO every minibatch also gets the imitation loss on
+       baseline decisions x bc_coef, as the DQfD reference keeps demos in every batch.
 Rewards are multiplied by reward_scale; evaluation uses the real rewards. The critic loss is
 Huber (smooth L1): crushing-day returns are large, and a squared error would drown the actor's
 loss in the shared trunk.
@@ -114,7 +116,7 @@ def main():
 
     envs = [ENVS[cfg["env"]](config_path=REPO_ROOT / c) for c in cfg["env_configs"]]
     gamma, lam, scale, split = pp["gamma"], pp["gae_lambda"], pp["reward_scale"], pp["split_batch_reward"]
-    agent = PPOAgent(envs[0], cfg["network"]["hidden"], cfg["network"]["dilations"], pp["lr"], device)
+    agent = PPOAgent(envs[0], cfg["network"]["hidden"], cfg["network"]["dilations"], pp["lr"], device, cfg["network"])
 
     model_path, log_path = REPO_ROOT / cfg["output"]["model"], REPO_ROOT / cfg["output"]["log"]
     checkpoint_dir = model_path.parent / "checkpoints" / model_path.stem
@@ -210,6 +212,11 @@ def main():
                 policy_loss = -torch.min(ratio * adv, clipped * adv).mean()
                 value_loss = smooth_l1_loss(value, ret)
                 loss = policy_loss + pp["value_coef"] * value_loss - pp["entropy_coef"] * entropy.mean()
+                if pp.get("bc_coef", 0.0):
+                    d = rng.integers(0, len(actions), size=len(idx))
+                    do, dm, da = agent.tensors(obs[d], masks[d], actions[d])
+                    demo_logp, _, _ = agent.evaluate(do, dm, da)
+                    loss = loss - pp["bc_coef"] * demo_logp.mean()
                 agent.step(loss, pp["max_grad_norm"])
                 clip_frac = ((ratio - 1).abs() > pp["clip"]).float().mean()
                 stats.append([policy_loss.item(), value_loss.item(), entropy.mean().item(),

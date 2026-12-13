@@ -38,7 +38,7 @@ def dqn_player(path):
 def ppo_player(ckpt):
     def make(env):
         net = ckpt["config"]["network"]
-        agent = PPOAgent(env, net["hidden"], net["dilations"])
+        agent = PPOAgent(env, net["hidden"], net["dilations"], network=net)
         agent.net.load_state_dict(ckpt["model"])
         rng = np.random.default_rng(0)
         return lambda obs, info: agent.act(obs, info["action_mask"], rng, greedy=True)

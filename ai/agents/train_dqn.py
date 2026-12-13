@@ -91,7 +91,7 @@ def main():
     reward_scale = tr.get("reward_scale", 1.0)
 
     agent = DQNAgent(envs[0], cfg["network"]["hidden"], cfg["network"]["dilations"],
-                     gamma, tr["lr"], tr.get("double_dqn", False), device)
+                     gamma, tr["lr"], tr.get("double_dqn", False), device, cfg["network"])
     buffer = ReplayBuffer(tr["buffer_capacity"], envs[0].observation_space.shape,
                           envs[0].action_space.n, seed=cfg["seed"])
 
