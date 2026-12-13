@@ -11,6 +11,10 @@ DQfD (section `dqfd:` of the config, Hester et al. 2018):
     3. normal training; every batch has demo_per_batch demo decisions (margin loss on them only)
     init_model (optional): start from a saved pretrained net instead of step 2, so several
     fine-tuning runs start from the very same net.
+    pretrain_curve (optional, M15): every 1000 pretraining steps (and at step 0) the greedy
+    policy is evaluated on the eval days and written, with the imitation accuracy, to
+    <log name>_pretrain.csv. The evaluation uses its own random generator, so the
+    pretraining itself is the same with or without it.
 env_config (optional): env YAML for demos, training and evaluation (e.g. crushing days);
 default: the env's own config.
 """
@@ -103,6 +107,15 @@ def main():
             agent.sync_target()
             print(f"start from {dq['init_model']} (no pretraining)")
         else:
+            curve = None
+            if dq.get("pretrain_curve", False):
+                curve_rng = np.random.default_rng(0)       # not the training rng
+                curve_file = open(log_path.with_name(log_path.stem + "_pretrain.csv"), "w", newline="")
+                curve = csv.writer(curve_file)
+                curve.writerow(["step", "imitation_accuracy", "eval_reward"])
+                start_eval = evaluate(agent, env, ev["seeds"], curve_rng)
+                curve.writerow([0, "", round(start_eval, 2)])
+                print(f"pretrain step 0: eval {start_eval:.2f}")
             for step in range(1, dq["pretrain_steps"] + 1):
                 agent.learn(None, demos.sample(tr["batch_size"]), dq["margin"], dq["margin_weight"])
                 if step % tr["target_sync_every"] == 0:
@@ -110,6 +123,13 @@ def main():
                 if step % 1000 == 0 or step == dq["pretrain_steps"]:
                     accuracy = agent.imitation_accuracy(demos.sample(2000))
                     print(f"pretrain step {step}: imitation accuracy {accuracy:.1%}")
+                    if curve is not None:
+                        step_eval = evaluate(agent, env, ev["seeds"], curve_rng)
+                        curve.writerow([step, round(accuracy, 4), round(step_eval, 2)])
+                        curve_file.flush()
+                        print(f"pretrain step {step}: eval {step_eval:.2f}")
+            if curve is not None:
+                curve_file.close()
         best = evaluate(agent, env, ev["seeds"], rng)
         torch.save({"model": agent.online.state_dict(), "config": cfg,
                     "episode": -1, "eval_reward": best}, model_path)
