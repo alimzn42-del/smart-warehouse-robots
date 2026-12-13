@@ -11,7 +11,7 @@ from pathlib import Path
 COLUMNS = [
     "player", "seed", "end", "total_reward", "end_time_s",
     "orders_total", "orders_not_delivered",
-    "storage_time_mean_s", "storage_time_max_s", "boxes_not_stored",
+        "storage_time_mean_s", "storage_time_max_s", "boxes_not_stored", "boxes_direct",
     "prep_time_mean_s", "prep_time_max_s",
     "distance_cells", "robot_wait_s",
     "backlog_mean", "backlog_max",
@@ -42,8 +42,8 @@ def episode_metrics(records, player, seed, total_reward, terminated):
         "orders_total": len(records["orders"]),
         "orders_not_delivered": sum(o["delivered_s"] is None for o in records["orders"]),
         "storage_time_mean_s": _mean(storage),
-        "storage_time_max_s": round(max(storage), 2) if storage else None,
         "boxes_not_stored": sum(b["stored_s"] is None for b in shelf),
+        "boxes_direct": sum(b["route"] == "door" for b in records["boxes"]),
         "prep_time_mean_s": _mean(prep),
         "prep_time_max_s": round(max(prep), 2) if prep else None,
         "distance_cells": sum(records["robot_distance"]),

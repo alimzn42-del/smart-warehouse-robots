@@ -1,4 +1,4 @@
-"""Rule baseline for grid env v2 (task B13).
+"""Rule baseline for grid env v2 and v3 (task B13).
 
 Answers the same decisions as the RL agent, with fixed rules:
 - robot: the one that can reach the box first

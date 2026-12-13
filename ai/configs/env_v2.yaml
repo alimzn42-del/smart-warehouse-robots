@@ -28,4 +28,8 @@ reward:
   customer_wait_per_min: 1.0  # each customer waiting at the door
   box_wait_per_min: 0.5       # each box waiting at the pickup point
 
+render:
+  frame_every_s: 20           # one frame every 20 simulated seconds (540 frames for a 3 h day)
+  fps: 10                     # playback speed of saved frames / the human window
+
 generator_settings: {}        # overrides for the A4 order generator (empty = defaults)

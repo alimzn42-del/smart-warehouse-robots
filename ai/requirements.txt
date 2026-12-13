@@ -2,3 +2,6 @@
 gymnasium>=1.0
 numpy>=1.24
 pyyaml>=6.0
+matplotlib>=3.7   # env render (M9)
+pillow>=10.0      # GIF export of the render (M9)
+torch>=2.0        # DQN agent (B16); install the CUDA build for GPU training
