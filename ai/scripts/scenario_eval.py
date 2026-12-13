@@ -3,7 +3,7 @@
 Run from the repo root:
     python -m ai.scripts.scenario_eval                         # rule baseline, choice days
     python -m ai.scripts.scenario_eval --player random
-    python -m ai.scripts.scenario_eval --model ai/models/x.pt  # a trained DQN model
+    python -m ai.scripts.scenario_eval --model ai/models/x.pt  # a trained DQN or PPO model
     python -m ai.scripts.scenario_eval --split test ...        # final test days (once per model)
 Writes ai/results/scenarios/<player>_<split>.csv (one row per day) and prints the means.
 """
@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from ai.agents.ppo_agent import PPOAgent
 from ai.baselines.rule_baseline import RuleBaseline
 from ai.evaluation.scenarios import REPO_ROOT, SCENARIOS, evaluate
 from ai.scripts.inspect_checkpoints import load_agent
@@ -34,16 +35,27 @@ def dqn_player(path):
     return make
 
 
+def ppo_player(ckpt):
+    def make(env):
+        net = ckpt["config"]["network"]
+        agent = PPOAgent(env, net["hidden"], net["dilations"])
+        agent.net.load_state_dict(ckpt["model"])
+        rng = np.random.default_rng(0)
+        return lambda obs, info: agent.act(obs, info["action_mask"], rng, greedy=True)
+    return make
+
+
 def main():
     parser = argparse.ArgumentParser(description="Score a player on the L1 scenarios")
     parser.add_argument("--player", choices=["rule", "random"], default="rule")
-    parser.add_argument("--model", help="trained DQN model (.pt); overrides --player")
+    parser.add_argument("--model", help="trained DQN or PPO model (.pt); overrides --player")
     parser.add_argument("--split", choices=["choice", "test"], default="choice")
     args = parser.parse_args()
 
     if args.model:
-        env_name = torch.load(args.model, map_location="cpu")["config"]["env"]
-        name, make_player = Path(args.model).stem, dqn_player(args.model)
+        ckpt = torch.load(args.model, map_location="cpu")
+        env_name, name = ckpt["config"]["env"], Path(args.model).stem
+        make_player = ppo_player(ckpt) if "ppo" in ckpt["config"] else dqn_player(args.model)
     else:
         env_name, name = "v3", args.player
         make_player = RuleBaseline if args.player == "rule" else random_player
