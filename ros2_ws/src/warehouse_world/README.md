@@ -33,3 +33,36 @@ Without this the world opens empty. From the repository root:
 export GZ_SIM_RESOURCE_PATH=$PWD/ros2_ws/src/warehouse_world/models:$GZ_SIM_RESOURCE_PATH
 gz sim -r ros2_ws/src/warehouse_world/worlds/warehouse.sdf
 ```
+
+## 🗺️ Map (Task M7)
+- `maps/map.yaml` + `maps/map.pgm`: SLAM Toolbox map, 0.05 m per pixel. Zero is the bottom-left corner
+  of the grid, so map coordinates equal the layout coordinates.
+- `config/slam_mapping.yaml`: SLAM Toolbox's default online async settings with `base_frame: base_link`
+  and a new scan is used every 0.2 m / 0.2 rad (the default 0.5 is coarse for one-cell aisles).
+
+### How to make it again
+Source the built workspace (`ros2_ws/install/setup.bash`) in every terminal, then run from the repo root.
+```bash
+# 1. World + robot, default spawn (6.5, 8.5), yaw 0
+ros2 launch warehouse_bringup warehouse_sim.launch.py
+# 2. SLAM
+ros2 launch slam_toolbox online_async_launch.py use_sim_time:=true \
+  slam_params_file:=$PWD/ros2_ws/src/warehouse_world/config/slam_mapping.yaml
+# 3. Drive one slow loop around the shelves and return to the start
+ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p speed:=0.3 -p turn:=0.6
+# 4. Save
+ros2 run nav2_map_server map_saver_cli -f ros2_ws/src/warehouse_world/maps/map \
+  --ros-args -p save_map_timeout:=10.0
+```
+If `ros2 topic type /cmd_vel` prints `TwistStamped`, add `-p stamped:=true` in step 3.
+
+5. SLAM puts zero where the robot started, so add the spawn pose to `origin` in `maps/map.yaml`.
+   Use the `x_pose`/`y_pose` you launched with (default 6.5, 8.5); the spawn yaw must be 0,
+   otherwise the map is rotated and adding the pose is not enough:
+   `[-6.465, -7.542, 0]` + `(6.5, 8.5)` = `[0.035, 0.958, 0]`.
+   `origin` is the bottom-left pixel of the image, not the warehouse corner. The image starts at the
+   first surface the lidar saw, so it is not exactly zero.
+6. Check the map against the layout (must print `PASS`):
+```bash
+python3 ros2_ws/src/warehouse_world/tools/check_map.py
+```
