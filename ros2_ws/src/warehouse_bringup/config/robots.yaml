@@ -1,0 +1,7 @@
+# Robots of the full simulation: name (= namespace) and start pose in the map frame (m, rad).
+# Start poses are the parking cells of shared/layout_spec.yaml: (6, 8), (7, 8), (8, 8).
+# Read by warehouse_multi_sim.launch.py (spawn) and warehouse_multi_nav.launch.py (AMCL start pose).
+robots:
+  - {name: robot1, x: 6.5, y: 8.5, yaw: 0.0}
+  - {name: robot2, x: 7.5, y: 8.5, yaw: 0.0}
+  - {name: robot3, x: 8.5, y: 8.5, yaw: 0.0}

@@ -2,6 +2,7 @@
 
 Each robot gets its own Gazebo topics (/robotN/scan, /robotN/cmd_vel, ...) and its own
 TF tree (/robotN/tf). All robots use the same world coordinates.
+Robot names and start poses: config/robots.yaml.
 
 Usage:
   ros2 launch warehouse_bringup warehouse_multi_sim.launch.py
@@ -11,6 +12,7 @@ import os
 from pathlib import Path
 
 import xacro
+import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (AppendEnvironmentVariable, IncludeLaunchDescription,
@@ -18,13 +20,6 @@ from launch.actions import (AppendEnvironmentVariable, IncludeLaunchDescription,
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch_ros.actions import Node
-
-# Robots: namespace, spawn x, spawn y, yaw (parking_6_8, parking_7_8, parking_8_8)
-ROBOTS = [
-    ('robot1', 6.5, 8.5, 0.0),
-    ('robot2', 7.5, 8.5, 0.0),
-    ('robot3', 8.5, 8.5, 0.0),
-]
 
 # Seconds between two spawns, so the last spawn is also the last to finish
 SPAWN_GAP_S = 2.0
@@ -49,6 +44,12 @@ BRIDGE_TOPICS = [
     'joint_states@sensor_msgs/msg/JointState[gz.msgs.Model',
     'cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist',
 ]
+
+
+def load_robots(path):
+    """List of robots (name, x, y, yaw) from config/robots.yaml."""
+    with open(path, encoding='utf-8') as f:
+        return yaml.safe_load(f)['robots']
 
 
 def replace_once(text, old, new):
@@ -115,6 +116,7 @@ def generate_launch_description():
     tb4_desc_dir = get_package_share_directory('nav2_minimal_tb4_description')
     gz_sim_dir = get_package_share_directory('ros_gz_sim')
 
+    robots = load_robots(os.path.join(bringup_dir, 'config', 'robots.yaml'))
     world_file = os.path.join(world_dir, 'worlds', 'warehouse.sdf')
     robot_xacro = os.path.join(bringup_dir, 'urdf', 'turtlebot4_no_camera.urdf.xacro')
     gz_sim_launch = os.path.join(gz_sim_dir, 'launch', 'gz_sim.launch.py')
@@ -146,9 +148,10 @@ def generate_launch_description():
 
     actions = [world_models_path, robot_meshes_path, gazebo_server, clock_bridge]
     last_spawn = None
-    for i, (ns, x, y, yaw) in enumerate(ROBOTS):
+    for i, robot in enumerate(robots):
         robot_actions, spawn = robot_nodes(
-            robot_xacro, ns, x, y, yaw, spawn_delay_s=i * SPAWN_GAP_S)
+            robot_xacro, robot['name'], robot['x'], robot['y'], robot['yaw'],
+            spawn_delay_s=i * SPAWN_GAP_S)
         actions += robot_actions
         last_spawn = spawn
 
