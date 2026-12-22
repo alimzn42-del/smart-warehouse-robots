@@ -28,6 +28,10 @@ MIN_FREE_SHARE = 0.9   # share of free pixels in the middle of a walkable cell
 def load_map(yaml_path):
     """Image with row 0 at the bottom, and the metres of each pixel centre in x and y."""
     info = yaml.safe_load(yaml_path.read_text())
+    # OCCUPIED and FREE are the trinary pixel values without negation
+    if info.get("mode", "trinary") != "trinary" or info.get("negate", 0) != 0:
+        raise ValueError(f"map must be saved with mode trinary and negate 0, "
+                         f"got mode {info.get('mode')}, negate {info.get('negate')}")
     data = (yaml_path.parent / info["image"]).read_bytes()
     header = re.match(rb"P5\s+(?:#[^\n]*\n\s*)*(\d+)\s+(\d+)\s+(\d+)\s", data)
     if header is None:
@@ -61,6 +65,9 @@ def main():
             continue
         centre = layout.cell_center_m(x, y)
         part, part_xs, part_ys = window(image, xs, ys, centre, 0.5 * layout.cell_size)
+        # The window is one cell, so a shelf shifted by more than about 0.1 m is cut off at the
+        # window edge and its offset is printed too small. The check still fails then, because
+        # the walkable cells next to it are no longer free; trust the printed value below 0.1 m only.
         rows, cols = np.nonzero(part == OCCUPIED)
         if len(rows) == 0:
             problems.append(f"shelf ({x}, {y}): not in the map")
