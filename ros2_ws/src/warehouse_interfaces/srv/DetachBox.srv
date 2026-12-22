@@ -1,0 +1,7 @@
+# The robot leaves the box it carries. Fails if it carries none or is not close to the place.
+string robot
+string place      # shelf name (shelf_4_5, config/shelf_coords.yaml) or "door"
+int32 level       # shelf only: 0 = lower floor, 1 = upper floor. Ignored for the door
+---
+bool success
+string message    # reason when success is false

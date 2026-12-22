@@ -96,3 +96,15 @@ shelves:
     center: {x: 14.500, y: 8.500}
     access:
       - {x: 14.500, y: 7.500, yaw: 1.5708}
+stations:    # cell centres, a robot can stop there
+  pickup:
+    - {x: 0.500, y: 5.500}
+  delivery_door:
+    - {x: 15.500, y: 5.500}
+  parking:
+    - {x: 6.500, y: 8.500}
+    - {x: 7.500, y: 8.500}
+    - {x: 8.500, y: 8.500}
+  charger:
+    - {x: 7.500, y: 1.500}
+    - {x: 8.500, y: 1.500}

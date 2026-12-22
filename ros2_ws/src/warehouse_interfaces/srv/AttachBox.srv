@@ -1,0 +1,7 @@
+# The robot takes a box. Fails if it is not close to the box or already carries one.
+string robot      # robot1, robot2, ... (config/robots.yaml)
+int32 order_id
+int32 box_index
+---
+bool success
+string message    # reason when success is false

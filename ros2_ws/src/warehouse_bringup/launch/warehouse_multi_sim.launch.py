@@ -32,6 +32,7 @@ GZ_TOPICS = {
     '<topic>joint_states</topic>': '<topic>/{ns}/joint_states</topic>',
     '<topic>scan</topic>': '<topic>/{ns}/scan</topic>',
     '<topic>imu</topic>': '<topic>/{ns}/imu</topic>',
+    '<topic>true_pose</topic>': '<topic>/{ns}/true_pose</topic>',
 }
 
 # Bridge per robot, same topic name on both sides
@@ -42,6 +43,7 @@ BRIDGE_TOPICS = [
     'odom@nav_msgs/msg/Odometry[gz.msgs.Odometry',
     'tf@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V',
     'joint_states@sensor_msgs/msg/JointState[gz.msgs.Model',
+    'true_pose@geometry_msgs/msg/PoseStamped[gz.msgs.Pose',
     'cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist',
 ]
 

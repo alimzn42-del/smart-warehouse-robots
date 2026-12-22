@@ -51,6 +51,12 @@ def build_text(layout):
             yaw = yaw_towards(cell, shelf)
             lines.append(f"      - {{x: {ax:.3f}, y: {ay:.3f}, yaw: {yaw:.4f}}}")
             access_count += 1
+    lines.append("stations:    # cell centres, a robot can stop there")
+    for name in ("pickup", "delivery_door", "parking", "charger"):
+        lines.append(f"  {name}:")
+        for cell in sorted(layout.cells[name]):
+            x, y = layout.cell_center_m(*cell)
+            lines.append(f"    - {{x: {x:.3f}, y: {y:.3f}}}")
     return "\n".join(lines) + "\n", len(shelves), access_count
 
 
