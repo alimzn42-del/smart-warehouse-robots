@@ -10,6 +10,7 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <exec_depend>warehouse_world</exec_depend>
+  <exec_depend>warehouse_grasp</exec_depend>
   <exec_depend>nav2_bringup</exec_depend>
   <exec_depend>nav2_minimal_tb4_sim</exec_depend>
   <exec_depend>nav2_minimal_tb4_description</exec_depend>

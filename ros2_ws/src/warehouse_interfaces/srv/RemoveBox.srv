@@ -1,0 +1,6 @@
+# The customer takes the box: delete it from the simulation.
+int32 order_id
+int32 box_index
+---
+bool success
+string message    # reason when success is false
