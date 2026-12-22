@@ -11,7 +11,8 @@ from pathlib import Path
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (AppendEnvironmentVariable, DeclareLaunchArgument,
-                            IncludeLaunchDescription)
+                            IncludeLaunchDescription, RegisterEventHandler)
+from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, LaunchConfiguration
 from launch_ros.actions import Node
@@ -28,6 +29,7 @@ def generate_launch_description():
 
     world_file = os.path.join(world_dir, 'worlds', 'warehouse.sdf')
     robot_xacro = os.path.join(bringup_dir, 'urdf', 'turtlebot4_no_camera.urdf.xacro')
+    gz_sim_launch = os.path.join(gz_sim_dir, 'launch', 'gz_sim.launch.py')
 
     # Launch arguments: spawn pose (default = parking_6_8)
     x_pose = LaunchConfiguration('x_pose')
@@ -47,11 +49,10 @@ def generate_launch_description():
     robot_meshes_path = AppendEnvironmentVariable(
         'GZ_SIM_RESOURCE_PATH', str(Path(tb4_desc_dir).parent.resolve()))
 
-    # 1. Gazebo with our world (-r = start running)
-    gazebo = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            os.path.join(gz_sim_dir, 'launch', 'gz_sim.launch.py')),
-        launch_arguments={'gz_args': f'-r {world_file}'}.items())
+    # 1. Gazebo server only (-s) with our world (-r = start running), no window
+    gazebo_server = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(gz_sim_launch),
+        launch_arguments={'gz_args': f'-s -r {world_file}'}.items())
 
     # 2. Robot description (no camera) on the robot_description topic
     robot_state_publisher = Node(
@@ -77,10 +78,25 @@ def generate_launch_description():
             'yaw': yaw,
         }.items())
 
+    # 4. Gazebo window (-g), opened after the robot exists: on WSL the window
+    #    sometimes does not draw a robot spawned after it opened.
+    gazebo_gui = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(gz_sim_launch),
+        launch_arguments={'gz_args': '-g'}.items())
+
+    def open_gui_after_spawn(event, context):
+        """Runs when any process ends; opens the window only when the spawn ('create') succeeded."""
+        if event.process_name.startswith('create') and event.returncode == 0:
+            return [gazebo_gui]
+        return None
+
+    open_gui = RegisterEventHandler(OnProcessExit(on_exit=open_gui_after_spawn))
+
     return LaunchDescription([
         declare_x, declare_y, declare_yaw,
         world_models_path, robot_meshes_path,
-        gazebo,
+        open_gui,
+        gazebo_server,
         robot_state_publisher,
         spawn_robot,
     ])
