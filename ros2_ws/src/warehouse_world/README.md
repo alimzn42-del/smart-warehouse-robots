@@ -66,3 +66,11 @@ If `ros2 topic type /cmd_vel` prints `TwistStamped`, add `-p stamped:=true` in s
 ```bash
 python3 ros2_ws/src/warehouse_world/tools/check_map.py
 ```
+
+## 📍 Shelf coordinates (Task B6)
+- `config/shelf_coords.yaml`: for every shelf its centre and the poses (x, y, yaw) where a robot stands
+  to use it, in the `map` frame. Generated from `shared/layout_spec.yaml`; do not edit it by hand.
+```bash
+python3 ros2_ws/src/warehouse_world/tools/generate_shelf_coords.py           # write
+python3 ros2_ws/src/warehouse_world/tools/generate_shelf_coords.py --check   # must print PASS
+```
