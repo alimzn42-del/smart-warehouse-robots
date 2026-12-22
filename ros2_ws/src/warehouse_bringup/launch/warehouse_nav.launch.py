@@ -39,7 +39,7 @@ def add_namespace(node, ns, found):
 
 
 def write_params(base_file, ns, x, y, yaw):
-    """Nav2's default parameters + our changes, written to a temporary file. Returns its path."""
+    """Nav2's default parameters + our changes, written to a file in /tmp. Returns its path."""
     with open(base_file, encoding='utf-8') as f:
         params = yaml.safe_load(f)
 
@@ -60,10 +60,11 @@ def write_params(base_file, ns, x, y, yaw):
         if found != FULL_TOPICS:
             raise RuntimeError(f'full topic names in {base_file}: found {found}, expected {FULL_TOPICS}')
 
-    with tempfile.NamedTemporaryFile(
-            'w', prefix=f'warehouse_nav2_{ns}_', suffix='.yaml', delete=False) as f:
+    # Fixed name: the next launch overwrites it, so files do not pile up
+    path = os.path.join(tempfile.gettempdir(), f"warehouse_nav2_{ns or 'robot'}.yaml")
+    with open(path, 'w', encoding='utf-8') as f:
         yaml.safe_dump(params, f)
-        return f.name
+    return path
 
 
 def start_nav2(context):

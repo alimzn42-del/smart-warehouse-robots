@@ -11,7 +11,7 @@ from pathlib import Path
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (AppendEnvironmentVariable, DeclareLaunchArgument,
-                            IncludeLaunchDescription, RegisterEventHandler)
+                            IncludeLaunchDescription, LogInfo, RegisterEventHandler)
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, LaunchConfiguration
@@ -85,10 +85,12 @@ def generate_launch_description():
         launch_arguments={'gz_args': '-g'}.items())
 
     def open_gui_after_spawn(event, context):
-        """Runs when any process ends; opens the window only when the spawn ('create') succeeded."""
-        if event.process_name.startswith('create') and event.returncode == 0:
-            return [gazebo_gui]
-        return None
+        """Runs when any process ends; opens the window when it was the spawn ('create')."""
+        if not event.process_name.startswith('create') or context.is_shutdown:
+            return None
+        if event.returncode != 0:
+            return [LogInfo(msg='ERROR: spawn failed, see the [create] lines above'), gazebo_gui]
+        return [gazebo_gui]
 
     open_gui = RegisterEventHandler(OnProcessExit(on_exit=open_gui_after_spawn))
 

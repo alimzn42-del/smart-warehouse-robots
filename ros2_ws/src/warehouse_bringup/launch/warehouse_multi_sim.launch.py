@@ -15,13 +15,13 @@ import xacro
 import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import (AppendEnvironmentVariable, IncludeLaunchDescription,
+from launch.actions import (AppendEnvironmentVariable, IncludeLaunchDescription, LogInfo,
                             RegisterEventHandler, TimerAction)
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch_ros.actions import Node
 
-# Seconds between two spawns, so the last spawn is also the last to finish
+# Seconds between two spawns
 SPAWN_GAP_S = 2.0
 
 # Gazebo topics written in the TB4 description -> renamed per robot
@@ -49,7 +49,10 @@ BRIDGE_TOPICS = [
 def load_robots(path):
     """List of robots (name, x, y, yaw) from config/robots.yaml."""
     with open(path, encoding='utf-8') as f:
-        return yaml.safe_load(f)['robots']
+        robots = yaml.safe_load(f)['robots']
+    if not robots:
+        raise RuntimeError(f'no robots in {path}')
+    return robots
 
 
 def replace_once(text, old, new):
@@ -132,7 +135,7 @@ def generate_launch_description():
         PythonLaunchDescriptionSource(gz_sim_launch),
         launch_arguments={'gz_args': f'-s -r {world_file}'}.items())
 
-    # Gazebo window only (-g). Opened after the last robot exists: on WSL the window
+    # Gazebo window only (-g). Opened after all robots exist: on WSL the window
     # sometimes does not draw robots spawned after it opened.
     gazebo_gui = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(gz_sim_launch),
@@ -147,17 +150,27 @@ def generate_launch_description():
         arguments=['/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock'])
 
     actions = [world_models_path, robot_meshes_path, gazebo_server, clock_bridge]
-    last_spawn = None
+    waiting = {}        # spawn node -> robot name, for the spawns that have not ended yet
     for i, robot in enumerate(robots):
         robot_actions, spawn = robot_nodes(
             robot_xacro, robot['name'], robot['x'], robot['y'], robot['yaw'],
             spawn_delay_s=i * SPAWN_GAP_S)
         actions += robot_actions
-        last_spawn = spawn
+        waiting[spawn] = robot['name']
 
-    # Open the window when the last spawn has finished
-    open_gui = RegisterEventHandler(
-        OnProcessExit(target_action=last_spawn, on_exit=[gazebo_gui]))
-    actions.append(open_gui)
+    def on_process_exit(event, context):
+        """Report a failed spawn; open the window when all spawns ended, in any order."""
+        robot = waiting.pop(event.action, None)
+        if robot is None or context.is_shutdown:
+            return None
+        result = []
+        if event.returncode != 0:
+            result.append(LogInfo(msg=f'ERROR: spawn of {robot} failed, see the [create] lines above'))
+        if not waiting:
+            result.append(gazebo_gui)
+        return result
+
+    # First in the list, so it is active before the first spawn starts
+    actions.insert(0, RegisterEventHandler(OnProcessExit(on_exit=on_process_exit)))
 
     return LaunchDescription(actions)
