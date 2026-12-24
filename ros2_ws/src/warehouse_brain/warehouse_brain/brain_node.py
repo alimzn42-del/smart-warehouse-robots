@@ -4,6 +4,8 @@
 # This node: robots (Nav2 action), boxes in Gazebo (grasp services) and the locks.
 # Lock rule: a robot goes to a stop point only after the point is locked in its name,
 # and the lock opens only when the robot has left the point.
+# The pickup and the door are locked only by a robot that is near them; before that,
+# the robot goes to a waiting point.
 
 from collections import deque
 from functools import partial
@@ -29,13 +31,18 @@ TICK_S = 0.5
 MAX_TRIES = 3               # failures on one shelf before another slot is chosen
 RETRY_WAIT_S = 5.0          # wait after a failure
 LEAVE_DISTANCE_M = 1.0      # farther than this from a point, its lock opens
+STATION_LEAVE_M = 1.5       # same, for the pickup and the door
+STATION_LOCK_M = 4.0        # the pickup and the door are locked only from this distance
 HOME_TOLERANCE_M = 0.5      # closer than this to its parking place, the robot is parked
 PICKUP_YAW = math.pi        # facing the line
 DOOR_YAW = 0.0              # facing the customer
+# Cells where robots wait for a station; both are in the inner lanes of the corridors
+WAIT_CELLS = {'pickup': [(2, 6), (2, 3)], 'door': [(12, 6), (12, 3)]}
 
 # Robot status
 IDLE = 'idle'
 PARKING = 'parking'         # on the way to its parking place, can be interrupted
+WAITING = 'waiting'         # on the way to a waiting point or standing there
 GOING = 'going'             # on the way to a locked point
 WORKING = 'working'         # the grasp service is moving a box
 
@@ -109,6 +116,8 @@ class BrainNode(Node):
         stations = coords['stations']
         self.places['pickup'] = [{**stations['pickup'][0], 'yaw': PICKUP_YAW}]
         self.places['door'] = [{**stations['delivery_door'][0], 'yaw': DOOR_YAW}]
+        self.wait_poses = {place: self.make_wait_poses(place) for place in WAIT_CELLS}
+        self.station_points = {point_of(self.places[place][0]) for place in WAIT_CELLS}
         self.locks = {}             # point -> robot name
 
         self.robots = {}
@@ -128,6 +137,19 @@ class BrainNode(Node):
         self.start_s = None         # simulation time when the scenario starts
         self.done = False
         self.create_timer(TICK_S, self.tick)
+
+    def make_wait_poses(self, place):
+        """Return the waiting poses of a station, facing it."""
+        station = self.places[place][0]
+        poses = []
+        for cell in WAIT_CELLS[place]:
+            if cell not in self.grid.walkable:
+                raise ValueError(f'waiting cell {cell} of {place} is not walkable')
+            x, y = self.grid.layout.cell_center_m(*cell)
+            if math.hypot(x - station['x'], y - station['y']) > STATION_LOCK_M:
+                raise ValueError(f'waiting cell {cell} is too far from {place}')
+            poses.append({'x': x, 'y': y, 'yaw': station['yaw']})
+        return poses
 
     # ---- time and start ----
 
@@ -244,12 +266,19 @@ class BrainNode(Node):
         """Open the lock of every point that its robot has left."""
         for point, name in list(self.locks.items()):
             robot = self.robots[name]
-            if point != robot.target and robot.distance(point) > LEAVE_DISTANCE_M:
+            leave_m = STATION_LEAVE_M if point in self.station_points else LEAVE_DISTANCE_M
+            if point != robot.target and robot.distance(point) > leave_m:
                 del self.locks[point]
 
-    def free_pose(self, robot, place):
-        """Return a stop pose of the place that is free for this robot, or None."""
-        free = [pose for pose in self.places[place]
+    def may_lock(self, robot, place):
+        """Return True for a shelf, or when the robot is near the station."""
+        if place not in self.wait_poses:
+            return True
+        return robot.distance(point_of(self.places[place][0])) <= STATION_LOCK_M
+
+    def free_pose(self, robot, poses):
+        """Return a pose of the list that is free for this robot, or None."""
+        free = [pose for pose in poses
                 if self.locks.get(point_of(pose), robot.name) == robot.name]
         if not free:
             return None
@@ -269,23 +298,34 @@ class BrainNode(Node):
         return self.state.slots[box.slot][0]
 
     def drive(self, robot, now):
-        """Send the robot to its next place, or to its parking place."""
+        """Send the robot to its next place, a waiting point or its parking place."""
         if robot.status in (GOING, WORKING) or now < robot.retry_at:
             return
         if robot.tasks:
             place = self.next_place(robot.tasks[0])
-            pose = self.free_pose(robot, place)
-            if pose is not None:
-                robot.target = point_of(pose)
-                self.locks[robot.target] = robot.name
-                self.log(f'{robot.name} -> {place}')
-                self.send_goal(robot, pose, GOING)
+            pose = self.free_pose(robot, self.places[place])
+            if pose is not None and self.may_lock(robot, place):
+                self.go_locked(robot, pose, GOING, place)
                 return
+            if robot.status == WAITING:
+                return
+            if place in self.wait_poses:
+                pose = self.free_pose(robot, self.wait_poses[place])
+                if pose is not None:
+                    self.go_locked(robot, pose, WAITING, f'waiting point of {place}')
+                    return
             if robot.tasks[0].state == CARRIED:
                 return                              # it waits where it is, with its box
         if robot.status == IDLE and robot.distance(point_of(robot.home)) > HOME_TOLERANCE_M:
             self.log(f'{robot.name} -> parking')
             self.send_goal(robot, robot.home, PARKING)
+
+    def go_locked(self, robot, pose, status, text):
+        """Lock a point in the name of the robot and send the robot there."""
+        robot.target = point_of(pose)
+        self.locks[robot.target] = robot.name
+        self.log(f'{robot.name} -> {text}')
+        self.send_goal(robot, pose, status)
 
     def send_goal(self, robot, pose, status):
         """Send a Nav2 goal; a new goal replaces the one that is running."""
@@ -315,8 +355,9 @@ class BrainNode(Node):
         """Continue after the end of a goal."""
         if goal_id != robot.goal_id:
             return                                  # an older goal that was replaced
-        if robot.status == PARKING:
-            robot.status = IDLE
+        if robot.status in (PARKING, WAITING):
+            if robot.status == PARKING or not reached:
+                robot.status = IDLE             # a robot at its waiting point stays WAITING
             if not reached:
                 robot.retry_at = self.now_s() + RETRY_WAIT_S
         elif reached:
