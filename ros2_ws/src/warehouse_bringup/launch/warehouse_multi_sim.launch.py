@@ -6,6 +6,7 @@ Robot names and start poses: config/robots.yaml.
 
 Usage:
   ros2 launch warehouse_bringup warehouse_multi_sim.launch.py
+Without the Gazebo window (less load): add gui:=false
 """
 
 import os
@@ -15,10 +16,12 @@ import xacro
 import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import (AppendEnvironmentVariable, IncludeLaunchDescription, LogInfo,
-                            RegisterEventHandler, TimerAction)
+from launch.actions import (AppendEnvironmentVariable, DeclareLaunchArgument,
+                            IncludeLaunchDescription, LogInfo, RegisterEventHandler, TimerAction)
+from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 # Seconds between two spawns
@@ -141,7 +144,8 @@ def generate_launch_description():
     # sometimes does not draw robots spawned after it opened.
     gazebo_gui = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(gz_sim_launch),
-        launch_arguments={'gz_args': '-g'}.items())
+        launch_arguments={'gz_args': '-g'}.items(),
+        condition=IfCondition(LaunchConfiguration('gui')))
 
     # Simulation clock, once for all robots
     clock_bridge = Node(
@@ -174,5 +178,7 @@ def generate_launch_description():
 
     # First in the list, so it is active before the first spawn starts
     actions.insert(0, RegisterEventHandler(OnProcessExit(on_exit=on_process_exit)))
+    actions.insert(0, DeclareLaunchArgument(
+        'gui', default_value='true', description='Open the Gazebo window: true or false'))
 
     return LaunchDescription(actions)

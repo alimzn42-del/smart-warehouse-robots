@@ -33,6 +33,7 @@ RETRY_WAIT_S = 5.0          # wait after a failure
 LEAVE_DISTANCE_M = 1.0      # farther than this from a point, its lock opens
 STATION_LEAVE_M = 1.5       # same, for the pickup and the door
 STATION_LOCK_M = 4.0        # the pickup and the door are locked only from this distance
+REACHED_M = 0.5             # farther than this from the goal, it was not really reached
 HOME_TOLERANCE_M = 0.5      # closer than this to its parking place, the robot is parked
 PICKUP_YAW = math.pi        # facing the line
 DOOR_YAW = 0.0              # facing the customer
@@ -355,6 +356,12 @@ class BrainNode(Node):
         """Continue after the end of a goal."""
         if goal_id != robot.goal_id:
             return                                  # an older goal that was replaced
+        if reached and robot.status != PARKING and robot.distance(robot.target) > REACHED_M:
+            # Nav2 finished the replaced goal and reported it for the new one: send it again
+            self.warn(f'{robot.name}: goal ended {robot.distance(robot.target):.2f} m too early, '
+                      'sending it again')
+            robot.status = IDLE
+            return
         if robot.status in (PARKING, WAITING):
             if robot.status == PARKING or not reached:
                 robot.status = IDLE             # a robot at its waiting point stays WAITING
