@@ -34,6 +34,8 @@ class StatusPublisher:
             msg.place = self.brain.next_place(box)
             msg.order_id, msg.box_index = box.order_id, box.box_index
             msg.carrying = box.state == CARRIED
+            if robot.status == 'idle':      # it has a task, but a lock or a retry holds it
+                msg.status = 'waiting'
         return msg
 
     def box_status(self, box):
