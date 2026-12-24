@@ -21,6 +21,7 @@ import rclpy
 from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.parameter import Parameter
+from warehouse_brain.rl_policy import RLPolicy
 from warehouse_brain.rule_policy import RulePolicy
 from warehouse_brain.status_publisher import StatusPublisher
 from warehouse_brain.warehouse_grid import WarehouseGrid
@@ -113,7 +114,8 @@ class BrainNode(Node):
         self.grid = WarehouseGrid()
         self.state = WarehouseState(scenario, coords['shelves'], coords['shelf_levels'],
                                     self.grid.layout.delivery_door_capacity)
-        self.policy = RulePolicy(self.grid, self.state.slots)
+        self.policy = self.make_policy(self.declare_parameter('policy', 'rule').value,
+                                       scenario['generator']['settings'])
 
         # place name -> stop poses
         self.places = {name: shelf['access'] for name, shelf in coords['shelves'].items()}
@@ -142,6 +144,22 @@ class BrainNode(Node):
         self.done = False
         self.create_timer(TICK_S, self.tick)
         self.status_publisher = StatusPublisher(self)   # /warehouse/robots, /warehouse/boxes
+
+    def make_policy(self, name, settings):
+        """Return the fixed rules (rule) or the trained model (rl)."""
+        if name not in ('rule', 'rl'):
+            raise ValueError(f'unknown policy: {name!r}, use rule or rl')
+        self.get_logger().info(f'policy: {name}')
+        if name == 'rule':
+            return RulePolicy(self.grid, self.state.slots)
+        model = os.path.join(get_package_share_directory('warehouse_brain'),
+                             'config', 'rl_policy.npz')
+        n_robots = len(read_yaml('warehouse_bringup', 'robots.yaml')['robots'])
+        policy = RLPolicy(self.grid, self.state.slots, n_robots, model)
+        difference = policy.outside_training(settings)
+        if difference:
+            self.get_logger().warning(f'outside the training of the model: {difference}')
+        return policy
 
     def make_wait_poses(self, place):
         """Return the waiting poses of a station, facing it."""
