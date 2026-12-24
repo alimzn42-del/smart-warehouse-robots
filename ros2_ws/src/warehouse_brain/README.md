@@ -56,13 +56,15 @@ cd ros2_ws/src/warehouse_brain && python3 -m pytest test
 ```
 The comparison with the grid baseline needs `gymnasium`; without it, it is skipped.
 
-## Measured (two runs, 2026-12-24, `scenario_busy.json`, `gui:=false`)
+## Measured (three runs, 2026-12-24, `scenario_busy.json`, `gui:=false`)
 | Run | All 6 orders delivered after (simulation time) | Order preparation time | Failed goals |
 |---|---|---|---|
 | 1 | 506 s | 89 to 305 s, mean 184 s | 0 |
 | 2 | 577 s | 133 to 332 s, mean 243 s | 0 |
+| 3 (shelf locks open at 0.7 m) | 668 s | 261 to 437 s, mean 357 s | 0 |
 
-The same scenario does not give the same times twice, so one run is not enough for a comparison.
+The same scenario does not give the same times twice (run 3 ran at 0.5 to 0.8 of real time),
+so one run is not enough for a comparison.
 Run 1: simulation speed about 97% of real time in the second half of the run;
 30 to 45% in the first 160 s, while another load was on the PC (cause not known).
 
@@ -71,7 +73,10 @@ Run 1: simulation speed about 97% of real time in the second half of the run;
 - A task stays with the robot that got it, as in the grid env. The 305 s of run 1 are mostly one box
   that waited 168 s for its robot.
 - The waiting point at cell (2, 6) is next to the stop points of `shelf_1_8` and `shelf_2_8`.
-  Likely the reason why one storage trip there took 60 s.
+  Likely the reason why one storage trip there took 60 s. A lock therefore opens already 0.7 m from
+  a shelf stop point: with 1.0 m, a robot at (2, 6) or (2, 3) could keep the lock of the shelf next
+  to it and block the robot at the pickup forever. The brain checks these distances when it starts.
+  In run 3, robots stopped at (2, 6) 0.92 to 0.97 m from the stop point of `shelf_2_8`.
 - The change of shelf after 3 failures has not happened in a Gazebo run yet.
 - If a shelf can never be reached and all other slots are taken or reserved, the robot keeps
   trying that shelf and the other robots can end up waiting behind it.
