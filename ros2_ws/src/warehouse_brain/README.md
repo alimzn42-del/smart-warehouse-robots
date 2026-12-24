@@ -1,0 +1,67 @@
+# warehouse_brain
+
+Central brain of the warehouse (task M17). It reveals the orders of a scenario, gives every box
+to a robot, drives the robots with Nav2 and moves the boxes with the grasp services.
+
+## Run
+In every terminal first:
+```bash
+cd ros2_ws && source /opt/ros/jazzy/setup.bash && source install/setup.bash
+```
+
+| Terminal | Command |
+|---|---|
+| 1 | `ros2 launch warehouse_bringup warehouse_system.launch.py` (add `gui:=false` for less load) |
+| 2 | `ros2 run warehouse_brain brain_node` |
+
+The brain waits until Nav2 and the grasp node are ready. The run ends with `ALL ORDERS DELIVERED`.
+To run it again, restart only the brain (all boxes must have been delivered; otherwise restart both).
+
+Another scenario (format: `shared/data_contract.md`):
+```bash
+ros2 run warehouse_brain brain_node --ros-args \
+  -p scenario:=$(ros2 pkg prefix --share warehouse_brain)/config/scenario_busy.json
+```
+
+| Scenario | Content |
+|---|---|
+| `scenario_small.json` (default) | 2 orders, 3 boxes: 2 stored, 1 direct delivery (D17) |
+| `scenario_busy.json` | 6 orders, 9 boxes close together. Order generator, seed 5; its settings are in the file |
+
+## Files
+| File | Role | ROS |
+|---|---|---|
+| `warehouse_state.py` | Orders, boxes, slots, door room, handover. Same rules as the grid env | no |
+| `warehouse_grid.py` | Shortest paths and task times, from the layout and `env_v3.yaml` | no |
+| `rule_policy.py` | Robot and slot choice, same rules as the grid baseline. B20 replaces it with the model | no |
+| `brain_node.py` | Main loop, Nav2 goals, grasp calls, locks | yes |
+
+## Rules
+- The brain never blocks: goals and services are asynchronous, the answers come in callbacks.
+- One robot at a time at every stop point. The point is locked before the robot goes there and
+  opened when the robot has left it. Shelves that share a stop point share the lock.
+- Pickup and door are locked only by a robot near them; the others go to a waiting point.
+- Point busy: the robot waits and keeps its slot. This is not a failure.
+- Goal failed: try again after 5 s. After 3 failures with a box for a shelf: another shelf.
+- After every goal the brain checks the distance itself: Nav2 can report success for a new goal
+  when it replaces another one at the last moment.
+
+## Tests
+```bash
+cd ros2_ws/src/warehouse_brain && python3 -m pytest test
+```
+The comparison with the grid baseline needs `gymnasium`; without it, it is skipped.
+
+## Measured (one run, 2026-12-24, `scenario_busy.json`, `gui:=false`)
+All 6 orders delivered in 506 s of simulation time, no failed goal. Order preparation time:
+89 to 305 s, mean 184 s. Simulation speed about 97% of real time in the second half of the run;
+30 to 45% in the first 160 s, while another load was on the PC (cause not known).
+
+## Known limits
+- No battery yet (A6).
+- A task stays with the robot that got it, as in the grid env. The 305 s above are mostly one box
+  that waited 168 s for its robot.
+- The waiting point at cell (2, 6) is next to the stop points of `shelf_1_8` and `shelf_2_8`.
+  Likely the reason why one storage trip there took 60 s.
+- The change of shelf after 3 failures has not happened in a Gazebo run yet.
+- Robot positions come from Gazebo (`/robotN/true_pose`), not from AMCL.

@@ -1,0 +1,355 @@
+{
+  "contract_version": "0.4",
+  "generator": {
+    "name": "order_generator",
+    "version": "0.1",
+    "settings": {
+      "box_capacity": 6,
+      "duration_s": 240,
+      "peak_start_time_s": 1,
+      "calm_orders_per_hour": 70,
+      "peak_orders_per_hour": 75,
+      "n_customers": 10,
+      "min_containers": 1,
+      "max_containers": 14,
+      "first_box_delay_s": [
+        10,
+        40
+      ],
+      "box_gap_s": [
+        10,
+        30
+      ],
+      "early_customer_share": 0.3,
+      "late_wait_s": [
+        60,
+        240
+      ],
+      "pickup_error_s": 30,
+      "time_decimals": 1
+    }
+  },
+  "seed": 5,
+  "box_capacity": 6,
+  "periods": [
+    {
+      "name": "calm",
+      "start_time_s": 0.0
+    },
+    {
+      "name": "peak",
+      "start_time_s": 1
+    }
+  ],
+  "customers": [
+    {
+      "customer_id": 1001,
+      "name": "Customer 1"
+    },
+    {
+      "customer_id": 1002,
+      "name": "Customer 2"
+    },
+    {
+      "customer_id": 1003,
+      "name": "Customer 3"
+    },
+    {
+      "customer_id": 1004,
+      "name": "Customer 4"
+    },
+    {
+      "customer_id": 1005,
+      "name": "Customer 5"
+    },
+    {
+      "customer_id": 1006,
+      "name": "Customer 6"
+    },
+    {
+      "customer_id": 1007,
+      "name": "Customer 7"
+    },
+    {
+      "customer_id": 1008,
+      "name": "Customer 8"
+    },
+    {
+      "customer_id": 1009,
+      "name": "Customer 9"
+    },
+    {
+      "customer_id": 1010,
+      "name": "Customer 10"
+    }
+  ],
+  "events": [
+    {
+      "time_s": 66.0,
+      "type": "order_placed",
+      "data": {
+        "order_id": 1,
+        "customer_id": 1009,
+        "color_lab": [
+          2.9,
+          -9.27,
+          112.56
+        ],
+        "containers_requested": 13,
+        "pickup_time_s": 202.5
+      }
+    },
+    {
+      "time_s": 95.5,
+      "type": "box_arrived",
+      "data": {
+        "order_id": 1,
+        "box_index": 1,
+        "containers": 6
+      }
+    },
+    {
+      "time_s": 106.9,
+      "type": "order_placed",
+      "data": {
+        "order_id": 2,
+        "customer_id": 1004,
+        "color_lab": [
+          40.82,
+          -81.57,
+          93.2
+        ],
+        "containers_requested": 1,
+        "pickup_time_s": 208.6
+      }
+    },
+    {
+      "time_s": 123.5,
+      "type": "box_arrived",
+      "data": {
+        "order_id": 1,
+        "box_index": 2,
+        "containers": 6
+      }
+    },
+    {
+      "time_s": 128.6,
+      "type": "box_arrived",
+      "data": {
+        "order_id": 2,
+        "box_index": 1,
+        "containers": 1
+      }
+    },
+    {
+      "time_s": 128.6,
+      "type": "order_completed",
+      "data": {
+        "order_id": 2,
+        "total_boxes": 1,
+        "containers_filled": 1
+      }
+    },
+    {
+      "time_s": 135.2,
+      "type": "order_placed",
+      "data": {
+        "order_id": 3,
+        "customer_id": 1001,
+        "color_lab": [
+          97.23,
+          -126.65,
+          69.27
+        ],
+        "containers_requested": 3,
+        "pickup_time_s": 147.5
+      }
+    },
+    {
+      "time_s": 135.8,
+      "type": "box_arrived",
+      "data": {
+        "order_id": 1,
+        "box_index": 3,
+        "containers": 1
+      }
+    },
+    {
+      "time_s": 135.8,
+      "type": "order_completed",
+      "data": {
+        "order_id": 1,
+        "total_boxes": 3,
+        "containers_filled": 13
+      }
+    },
+    {
+      "time_s": 142.3,
+      "type": "customer_arrived",
+      "data": {
+        "order_id": 3
+      }
+    },
+    {
+      "time_s": 145.8,
+      "type": "order_placed",
+      "data": {
+        "order_id": 4,
+        "customer_id": 1004,
+        "color_lab": [
+          18.17,
+          118.98,
+          -77.8
+        ],
+        "containers_requested": 11,
+        "pickup_time_s": 189.3
+      }
+    },
+    {
+      "time_s": 160.5,
+      "type": "order_placed",
+      "data": {
+        "order_id": 5,
+        "customer_id": 1005,
+        "color_lab": [
+          81.74,
+          21.47,
+          23.97
+        ],
+        "containers_requested": 6,
+        "pickup_time_s": 173.9
+      }
+    },
+    {
+      "time_s": 162.2,
+      "type": "customer_arrived",
+      "data": {
+        "order_id": 4
+      }
+    },
+    {
+      "time_s": 171.9,
+      "type": "customer_arrived",
+      "data": {
+        "order_id": 5
+      }
+    },
+    {
+      "time_s": 174.0,
+      "type": "box_arrived",
+      "data": {
+        "order_id": 3,
+        "box_index": 1,
+        "containers": 3
+      }
+    },
+    {
+      "time_s": 174.0,
+      "type": "order_completed",
+      "data": {
+        "order_id": 3,
+        "total_boxes": 1,
+        "containers_filled": 3
+      }
+    },
+    {
+      "time_s": 184.8,
+      "type": "box_arrived",
+      "data": {
+        "order_id": 4,
+        "box_index": 1,
+        "containers": 6
+      }
+    },
+    {
+      "time_s": 191.7,
+      "type": "box_arrived",
+      "data": {
+        "order_id": 5,
+        "box_index": 1,
+        "containers": 6
+      }
+    },
+    {
+      "time_s": 191.7,
+      "type": "order_completed",
+      "data": {
+        "order_id": 5,
+        "total_boxes": 1,
+        "containers_filled": 6
+      }
+    },
+    {
+      "time_s": 199.9,
+      "type": "customer_arrived",
+      "data": {
+        "order_id": 1
+      }
+    },
+    {
+      "time_s": 201.5,
+      "type": "customer_arrived",
+      "data": {
+        "order_id": 2
+      }
+    },
+    {
+      "time_s": 202.4,
+      "type": "box_arrived",
+      "data": {
+        "order_id": 4,
+        "box_index": 2,
+        "containers": 5
+      }
+    },
+    {
+      "time_s": 202.4,
+      "type": "order_completed",
+      "data": {
+        "order_id": 4,
+        "total_boxes": 2,
+        "containers_filled": 11
+      }
+    },
+    {
+      "time_s": 217.8,
+      "type": "order_placed",
+      "data": {
+        "order_id": 6,
+        "customer_id": 1008,
+        "color_lab": [
+          47.25,
+          -83.09,
+          -62.67
+        ],
+        "containers_requested": 3,
+        "pickup_time_s": 374.7
+      }
+    },
+    {
+      "time_s": 256.0,
+      "type": "box_arrived",
+      "data": {
+        "order_id": 6,
+        "box_index": 1,
+        "containers": 3
+      }
+    },
+    {
+      "time_s": 256.0,
+      "type": "order_completed",
+      "data": {
+        "order_id": 6,
+        "total_boxes": 1,
+        "containers_filled": 3
+      }
+    },
+    {
+      "time_s": 380.4,
+      "type": "customer_arrived",
+      "data": {
+        "order_id": 6
+      }
+    }
+  ]
+}
