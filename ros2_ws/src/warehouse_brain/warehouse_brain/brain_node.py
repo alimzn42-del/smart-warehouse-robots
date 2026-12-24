@@ -113,7 +113,8 @@ class BrainNode(Node):
         self.grid = WarehouseGrid()
         self.state = WarehouseState(scenario, coords['shelves'], coords['shelf_levels'],
                                     self.grid.layout.delivery_door_capacity)
-        self.policy = self.make_policy(self.declare_parameter('policy', 'rule').value)
+        self.policy = self.make_policy(self.declare_parameter('policy', 'rule').value,
+                                       scenario['generator']['settings'])
 
         # place name -> stop poses
         self.places = {name: shelf['access'] for name, shelf in coords['shelves'].items()}
@@ -142,7 +143,7 @@ class BrainNode(Node):
         self.done = False
         self.create_timer(TICK_S, self.tick)
 
-    def make_policy(self, name):
+    def make_policy(self, name, settings):
         """Return the fixed rules (rule) or the trained model (rl)."""
         if name not in ('rule', 'rl'):
             raise ValueError(f'unknown policy: {name!r}, use rule or rl')
@@ -151,7 +152,12 @@ class BrainNode(Node):
             return RulePolicy(self.grid, self.state.slots)
         model = os.path.join(get_package_share_directory('warehouse_brain'),
                              'config', 'rl_policy.npz')
-        return RLPolicy(self.grid, self.state.slots, model)
+        n_robots = len(read_yaml('warehouse_bringup', 'robots.yaml')['robots'])
+        policy = RLPolicy(self.grid, self.state.slots, n_robots, model)
+        difference = policy.outside_training(settings)
+        if difference:
+            self.get_logger().warning(f'outside the training of the model: {difference}')
+        return policy
 
     def make_wait_poses(self, place):
         """Return the waiting poses of a station, facing it."""

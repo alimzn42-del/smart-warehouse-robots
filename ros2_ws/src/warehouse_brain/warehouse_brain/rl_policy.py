@@ -15,7 +15,7 @@ BATTERY = 1.0                   # full, until the battery of A6 is ready
 class RLPolicy(RulePolicy):
     """Choose with the trained network. choose_slot (after 3 failures) stays the rule."""
 
-    def __init__(self, grid, slots, model_path):
+    def __init__(self, grid, slots, n_robots, model_path):
         """Load the exported model and check that it fits."""
         super().__init__(grid, slots)
         self.net = NumpyNet(model_path)
@@ -24,6 +24,36 @@ class RLPolicy(RulePolicy):
             raise ValueError(f"the model was trained on {data['env']}, expected {ENV_NAME}")
         self.channel = {str(name): i for i, name in enumerate(data['channel_names'])}
         self.per_robot = len(slots) + 1         # actions of one robot: every slot + the pickup
+        self.check_fit(slots, n_robots)
+
+    def check_fit(self, slots, n_robots):
+        """Stop if the model was trained for other robots, another map or other slots."""
+        data = self.net.data
+        trained = sum(name.startswith('robot_') for name in self.channel)
+        if n_robots != trained:
+            raise ValueError(f'the model needs {trained} robots, not {n_robots}: use policy rule')
+        layout = self.grid.layout
+        layers = np.zeros((4, layout.height, layout.width), dtype=np.float32)
+        for layer, kinds in enumerate((('wall', 'keepout'), ('shelf_slot',),
+                                       ('pickup',), ('delivery_door',))):
+            for kind in kinds:
+                for x, y in layout.cells.get(kind, []):
+                    layers[layer, y, x] = 1.0
+        # Slot k of the brain must be action k of the model: same shelf cell and floor
+        cells = [(f'shelf_{x}_{y}', floor) for floor, y, x in data['action_cells'][:len(slots)]]
+        if not np.array_equal(layers, data['static_layers']) or cells != list(slots):
+            raise ValueError('the layout is not the one the model was trained on: use policy rule')
+
+    def outside_training(self, settings):
+        """Return why the orders differ from the training days, or an empty text."""
+        if 'late_wait_s' not in settings:
+            return ''                           # hand-made scenario, nothing to compare
+        time_s = settings['late_wait_s'][1] + settings['pickup_error_s']
+        trained_s = float(self.net.data['time_norm_s'])
+        if time_s == trained_s:
+            return ''
+        return (f'customers come within {time_s:.0f} s in this scenario, '
+                f'within {trained_s:.0f} s in training')
 
     def choose(self, state, kind, box, robots):
         """Return (robot name, slot). The slot is None for a door task."""

@@ -24,11 +24,12 @@ from warehouse_brain.numpy_net import NumpyNet  # noqa: E402
 
 DEFAULT_MODEL = REPO_ROOT / "ai" / "models" / "b16_g_a99s0_best.pt"
 OUTPUT = BRAIN / "config" / "rl_policy.npz"
+NEW_FILE = OUTPUT.with_name("rl_policy_new.npz")    # becomes OUTPUT only after the check
 CHECK_SEEDS = (100, 101)            # two of the final test days
 
 
 def export(net, ckpt, env):
-    """Write the weights and the env numbers to OUTPUT."""
+    """Write the weights and the env numbers to NEW_FILE."""
     arrays = {
         "env": ckpt["config"]["env"],
         "dilations": np.array(ckpt["config"]["network"]["dilations"]),
@@ -44,12 +45,12 @@ def export(net, ckpt, env):
     for i, layer in enumerate(layers):
         arrays[f"weight_{i}"] = layer.weight.detach().numpy()
         arrays[f"bias_{i}"] = layer.bias.detach().numpy()
-    np.savez(OUTPUT, **arrays)
+    np.savez(NEW_FILE, **arrays)
 
 
 def check(net, env):
     """Play the check days with torch; compare the numpy answer at every decision."""
-    numpy_net = NumpyNet(OUTPUT)
+    numpy_net = NumpyNet(NEW_FILE)
     cells = torch.as_tensor(env.action_cells)
     decisions, different, worst = 0, 0, 0.0
     for seed in CHECK_SEEDS:
@@ -86,10 +87,13 @@ def main():
           f"eval reward: {ckpt['eval_reward']:.2f}")
 
     export(net, ckpt, env)
-    print(f"written: {OUTPUT.relative_to(REPO_ROOT)} ({OUTPUT.stat().st_size / 1024:.0f} KB)")
     if not check(net, env):
-        raise SystemExit("FAILED: numpy and torch do not give the same decisions")
+        NEW_FILE.unlink()
+        raise SystemExit("FAILED: numpy and torch do not give the same decisions, "
+                         f"{OUTPUT.name} is not changed")
+    NEW_FILE.replace(OUTPUT)
     print("OK: numpy and torch give the same decisions")
+    print(f"written: {OUTPUT.relative_to(REPO_ROOT)} ({OUTPUT.stat().st_size / 1024:.0f} KB)")
 
 
 if __name__ == "__main__":
