@@ -22,6 +22,9 @@ YAW_GOAL_TOLERANCE = 0.1    # rad (0.25): the robot stops facing the shelf
 AMCL_UPDATE_MIN_D = 0.1     # m (0.25): correct the pose after a shorter move
 AMCL_UPDATE_MIN_A = 0.1     # rad (0.2): correct the pose after a smaller turn
 AMCL_MAX_BEAMS = 180        # (60): lidar beams compared with the map per correction
+MAX_PATH_ANGLE = 0.5        # rad (1.0): turn on the spot when the path is more to the side than this.
+                            # With 1.0 robots stood up to 50 s before the door and the pickup,
+                            # about 50 deg off the path
 
 # Topics written with a full name in Nav2's default parameters. A namespace does not change
 # them, so /robotN is added in front. The number is how often each one must be found.
@@ -53,6 +56,7 @@ def write_params(base_file, ns, x, y, yaw):
 
     controller = params['controller_server']['ros__parameters']
     controller['general_goal_checker']['yaw_goal_tolerance'] = YAW_GOAL_TOLERANCE
+    controller['FollowPath']['PathAngleCritic']['max_angle_to_furthest'] = MAX_PATH_ANGLE
 
     if ns:
         found = {}
