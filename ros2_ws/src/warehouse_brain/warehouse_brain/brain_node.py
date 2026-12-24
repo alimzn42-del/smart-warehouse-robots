@@ -31,10 +31,13 @@ import yaml
 TICK_S = 0.5
 MAX_TRIES = 3               # failures on one shelf before another slot is chosen
 RETRY_WAIT_S = 5.0          # wait after a failure
-LEAVE_DISTANCE_M = 1.0      # farther than this from a point, its lock opens
+# Farther than this from a point, its lock opens. More than REACHED_M, and so small that a robot
+# at a waiting point has left every shelf (checked in make_wait_poses). Otherwise: deadlock.
+LEAVE_DISTANCE_M = 0.7
 STATION_LEAVE_M = 1.5       # same, for the pickup and the door
 STATION_LOCK_M = 4.0        # the pickup and the door are locked only from this distance
 REACHED_M = 0.5             # farther than this from the goal, it was not really reached
+GOAL_TOLERANCE_M = 0.25     # Nav2 stops this far from a goal (xy_goal_tolerance)
 HOME_TOLERANCE_M = 0.5      # closer than this to its parking place, the robot is parked
 PICKUP_YAW = math.pi        # facing the line
 DOOR_YAW = 0.0              # facing the customer
@@ -143,6 +146,8 @@ class BrainNode(Node):
     def make_wait_poses(self, place):
         """Return the waiting poses of a station, facing it."""
         station = self.places[place][0]
+        shelf_poses = [(name, pose) for name, poses in self.places.items()
+                       if name not in WAIT_CELLS for pose in poses]
         poses = []
         for cell in WAIT_CELLS[place]:
             if cell not in self.grid.walkable:
@@ -150,6 +155,10 @@ class BrainNode(Node):
             x, y = self.grid.layout.cell_center_m(*cell)
             if math.hypot(x - station['x'], y - station['y']) > STATION_LOCK_M:
                 raise ValueError(f'waiting cell {cell} is too far from {place}')
+            for name, pose in shelf_poses:
+                distance = math.hypot(x - pose['x'], y - pose['y'])
+                if distance - GOAL_TOLERANCE_M <= LEAVE_DISTANCE_M:
+                    raise ValueError(f'waiting cell {cell} is too close to {name}')
             poses.append({'x': x, 'y': y, 'yaw': station['yaw']})
         return poses
 
