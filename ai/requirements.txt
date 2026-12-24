@@ -5,3 +5,4 @@ pyyaml>=6.0
 matplotlib>=3.7   # env render (M9)
 pillow>=10.0      # GIF export of the render (M9)
 torch>=2.0        # DQN agent (B16); install the CUDA build for GPU training
+imageio[ffmpeg]>=2.30  # MP4 video of the RL demo (M26)
