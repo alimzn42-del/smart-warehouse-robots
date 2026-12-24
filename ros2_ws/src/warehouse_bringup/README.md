@@ -33,6 +33,7 @@ Names and start poses: `config/robots.yaml`.
 | 3, optional | `ros2 launch warehouse_bringup warehouse_rviz.launch.py robot:=robot2` |
 
 Add `gui:=false` to the first command to run without the Gazebo window.
+Add `robot_count:=N` to both commands to use only the first N robots of `robots.yaml`.
 
 All in one command, with the grasp node, for the central brain (`warehouse_brain/README.md`):
 `ros2 launch warehouse_bringup warehouse_system.launch.py`

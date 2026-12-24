@@ -1,0 +1,7 @@
+robots,robot,chain_ok,map_x,map_y,true_x,true_y,error_m,ok
+1,robot1,True,1.8,2.5,1.79,2.54,0.035,True
+2,robot1,True,1.99,4.99,1.98,5.01,0.027,True
+2,robot2,True,6.59,4.51,6.58,4.52,0.017,True
+3,robot1,True,2.27,6.86,2.25,6.84,0.023,True
+3,robot2,True,6.48,4.3,6.47,4.31,0.02,True
+3,robot3,True,14.2,7.5,14.19,7.47,0.029,True

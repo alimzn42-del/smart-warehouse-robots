@@ -1,0 +1,10 @@
+robots,phase,cpu_mean_percent,cpu_max_percent,ram_mean_gb,ram_max_gb,real_time_factor,goals_reached,goals_failed
+1,before,0.6,0.7,1.2,1.2,,,
+1,idle,12.5,13.7,2.07,2.08,1.0,,
+1,driving,14.0,17.3,2.1,2.13,1.0,6,0
+2,before,0.6,1.1,1.2,1.2,,,
+2,idle,25.8,28.1,2.34,2.35,1.0,,
+2,driving,29.4,32.3,2.41,2.46,1.0,15,0
+3,before,0.6,1.4,1.18,1.19,,,
+3,idle,33.5,42.5,2.62,2.64,0.99,,
+3,driving,40.6,47.3,2.73,2.8,0.99,19,0
