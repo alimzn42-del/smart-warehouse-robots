@@ -32,4 +32,9 @@ Names and start poses: `config/robots.yaml`.
 | 2, after the Gazebo window opens | `ros2 launch warehouse_bringup warehouse_multi_nav.launch.py` (about one minute) |
 | 3, optional | `ros2 launch warehouse_bringup warehouse_rviz.launch.py robot:=robot2` |
 
+Add `gui:=false` to the first command to run without the Gazebo window.
+
+All in one command, with the grasp node, for the central brain (`warehouse_brain/README.md`):
+`ros2 launch warehouse_bringup warehouse_system.launch.py`
+
 Goals go to `/robotN/navigate_to_pose`, with the same message as above.

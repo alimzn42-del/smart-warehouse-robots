@@ -84,7 +84,6 @@ class Robot:
         self.tasks = deque()        # boxes, the current one first
         self.status = IDLE
         self.goal_id = 0            # number of the last goal; answers of older goals are ignored
-        self.goal_handle = None
         self.target = None          # locked point it goes to or works at
         self.tries = 0
         self.retry_at = 0.0
@@ -347,7 +346,6 @@ class BrainNode(Node):
         if not handle.accepted:
             self.on_goal_end(robot, goal_id, False)
             return
-        robot.goal_handle = handle
         handle.get_result_async().add_done_callback(
             lambda result: self.on_goal_end(
                 robot, goal_id, result.result().status == GoalStatus.STATUS_SUCCEEDED))
