@@ -22,6 +22,7 @@ from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from warehouse_brain.rule_policy import RulePolicy
+from warehouse_brain.status_publisher import StatusPublisher
 from warehouse_brain.warehouse_grid import WarehouseGrid
 from warehouse_brain.warehouse_state import CARRIED, QUEUE, WarehouseState
 from warehouse_interfaces.srv import AttachBox, DetachBox, RemoveBox, SpawnBox
@@ -137,6 +138,7 @@ class BrainNode(Node):
         self.start_s = None         # simulation time when the scenario starts
         self.done = False
         self.create_timer(TICK_S, self.tick)
+        self.status_publisher = StatusPublisher(self)   # /warehouse/robots, /warehouse/boxes
 
     def make_wait_poses(self, place):
         """Return the waiting poses of a station, facing it."""

@@ -10,6 +10,10 @@ find_package(ament_cmake REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
+  "msg/RobotStatus.msg"
+  "msg/RobotStatusList.msg"
+  "msg/BoxStatus.msg"
+  "msg/BoxStatusList.msg"
   "srv/SpawnBox.srv"
   "srv/AttachBox.srv"
   "srv/DetachBox.srv"
