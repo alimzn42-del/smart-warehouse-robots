@@ -84,3 +84,14 @@ Run 1: simulation speed about 97% of real time in the second half of the run;
 - Taking and leaving a box takes no time in Gazebo, but the policy counts the handling times of
   `env_v3.yaml`. Times from Gazebo and from the grid env cannot be compared directly.
 - Robot positions come from Gazebo (`/robotN/true_pose`), not from AMCL.
+
+## Rules or trained model (B20)
+```bash
+ros2 run warehouse_brain brain_node --ros-args -p policy:=rl     # trained model
+ros2 run warehouse_brain brain_node                              # fixed rules (default)
+```
+- The model is `config/rl_policy.npz`, computed with numpy: ROS needs no torch.
+- To make this file again from a `.pt` model, in the AI environment, from the repo root:
+  `python -m ai.scripts.export_policy`. It also checks that numpy and torch decide the same.
+- The battery is always 100% for the model until A6 is ready.
+- If a shelf fails 3 times, the rules choose the new slot, not the model.

@@ -60,6 +60,7 @@ class WarehouseState:
         self.box_capacity = scenario['box_capacity']
         self.door_capacity = door_capacity
         self.next_event = 0
+        self.now_s = 0.0            # time of the last reveal_events, for the policy
 
         names = sorted(shelves, key=lambda name: shelves[name]['cell'])
         self.slots = [(name, level) for name in names for level in range(levels)]
@@ -73,6 +74,7 @@ class WarehouseState:
 
     def reveal_events(self, now_s):
         """Process every event with time_s <= now_s, in list order; return these events."""
+        self.now_s = now_s
         revealed = []
         while (self.next_event < len(self.events)
                and self.events[self.next_event]['time_s'] <= now_s):

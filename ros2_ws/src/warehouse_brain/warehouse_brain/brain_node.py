@@ -21,6 +21,7 @@ import rclpy
 from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.parameter import Parameter
+from warehouse_brain.rl_policy import RLPolicy
 from warehouse_brain.rule_policy import RulePolicy
 from warehouse_brain.warehouse_grid import WarehouseGrid
 from warehouse_brain.warehouse_state import CARRIED, QUEUE, WarehouseState
@@ -112,7 +113,7 @@ class BrainNode(Node):
         self.grid = WarehouseGrid()
         self.state = WarehouseState(scenario, coords['shelves'], coords['shelf_levels'],
                                     self.grid.layout.delivery_door_capacity)
-        self.policy = RulePolicy(self.grid, self.state.slots)
+        self.policy = self.make_policy(self.declare_parameter('policy', 'rule').value)
 
         # place name -> stop poses
         self.places = {name: shelf['access'] for name, shelf in coords['shelves'].items()}
@@ -140,6 +141,17 @@ class BrainNode(Node):
         self.start_s = None         # simulation time when the scenario starts
         self.done = False
         self.create_timer(TICK_S, self.tick)
+
+    def make_policy(self, name):
+        """Return the fixed rules (rule) or the trained model (rl)."""
+        if name not in ('rule', 'rl'):
+            raise ValueError(f'unknown policy: {name!r}, use rule or rl')
+        self.get_logger().info(f'policy: {name}')
+        if name == 'rule':
+            return RulePolicy(self.grid, self.state.slots)
+        model = os.path.join(get_package_share_directory('warehouse_brain'),
+                             'config', 'rl_policy.npz')
+        return RLPolicy(self.grid, self.state.slots, model)
 
     def make_wait_poses(self, place):
         """Return the waiting poses of a station, facing it."""
