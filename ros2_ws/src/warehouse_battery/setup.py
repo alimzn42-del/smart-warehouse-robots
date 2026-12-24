@@ -24,6 +24,7 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'battery_node = warehouse_battery.battery_node:main',
         ],
     },
 )
