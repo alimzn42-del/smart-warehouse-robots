@@ -356,8 +356,8 @@ class BrainNode(Node):
                 robot.target = None
             else:
                 return
-        carrying = bool(robot.tasks) and robot.tasks[0].state == CARRIED
-        if (robot.status in (IDLE, PARKING) and not carrying
+        if (not robot.tasks
+                and robot.status in (IDLE, PARKING)
                 and robot.battery * 100.0 < self.low_battery):
             pose = self.free_pose(robot, self.places['charger'])
             if pose is not None:
