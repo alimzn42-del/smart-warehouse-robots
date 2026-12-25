@@ -65,14 +65,20 @@ class BatteryNode(Node):
             Parameter('use_sim_time', Parameter.Type.BOOL, True)])
 
         world = str(self.declare_parameter('world', 'warehouse').value)
-        max_capacity = float(self.declare_parameter('max_capacity', 100.0).value)
-        drain_per_cell = float(self.declare_parameter('drain_per_cell', 0.5).value)
-        charge_per_second = float(self.declare_parameter('charge_per_second', 2.0).value)
-        low_threshold = float(self.declare_parameter('low_threshold', 20.0).value)
-        charge_until = float(self.declare_parameter('charge_until', 95.0).value)
+        bat_cfg = read_yaml('warehouse_battery', 'battery.yaml')
+        max_capacity = float(self.declare_parameter(
+            'max_capacity', bat_cfg['max_capacity']).value)
+        drain_per_cell = float(self.declare_parameter(
+            'drain_per_cell', bat_cfg['drain_per_cell']).value)
+        charge_per_second = float(self.declare_parameter(
+            'charge_per_second', bat_cfg['charge_per_second']).value)
+        low_threshold = float(self.declare_parameter(
+            'low_threshold', bat_cfg['low_threshold']).value)
+        charge_until = float(self.declare_parameter(
+            'charge_until', bat_cfg['charge_until']).value)
         start_battery = float(self.declare_parameter('start_battery', max_capacity).value)
         charger_radius_m = float(self.declare_parameter('charger_radius_m', 0.6).value)
-        self.gz_bars_enabled = bool(self.declare_parameter('gazebo_bars', True).value)
+        self.gz_bars_enabled = bool(self.declare_parameter('gazebo_bars', False).value)
 
         entries = read_yaml('warehouse_bringup', 'robots.yaml')['robots']
         robots = [entry['name'] for entry in entries]

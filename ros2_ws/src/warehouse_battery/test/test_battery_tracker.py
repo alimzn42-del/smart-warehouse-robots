@@ -61,3 +61,25 @@ def test_robots_are_independent():
     t.step_charge(5.0)
     assert t.battery['robot1'] == 60.0
     assert t.battery['robot2'] == 50.0
+
+
+def test_slow_robot_drains_battery():
+    """20 m at 0.19 m/s sampled at 20 Hz still drains 10% (0.5%/m)."""
+    t = make_tracker(drain_per_cell=0.5, start_battery=100.0)
+    step = 0.19 / 20.0
+    x = 0.0
+    t.update_pose('robot1', x, 0.0)
+    while x < 20.0:
+        x += step
+        t.update_pose('robot1', x, 0.0)
+    assert abs((100.0 - t.battery['robot1']) - 10.0) < 0.05
+
+
+def test_teleport_resets_anchor_position():
+    """After a large jump, normal driving continues draining normally."""
+    t = make_tracker(drain_per_cell=1.0, start_battery=50.0)
+    t.update_pose('robot1', 0.0, 0.0)
+    t.update_pose('robot1', 10.0, 0.0)   # jump > max_move_m: no drain, updates pos
+    assert t.battery['robot1'] == 50.0
+    t.update_pose('robot1', 11.0, 0.0)   # 1 m normal move after jump
+    assert t.battery['robot1'] == 49.0

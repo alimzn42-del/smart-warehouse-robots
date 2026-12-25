@@ -50,12 +50,16 @@ class BatteryTracker:
 
     def update_pose(self, name, x, y):
         """Update robot position and drain battery for real movement."""
+        x, y = float(x), float(y)
         prev = self.positions[name]
-        self.positions[name] = (float(x), float(y))
         if prev is None:
+            self.positions[name] = (x, y)
             return
         dist = math.hypot(x - prev[0], y - prev[1])
-        if dist < self.min_move_m or dist > self.max_move_m:
+        if dist < self.min_move_m:
+            return
+        self.positions[name] = (x, y)
+        if dist > self.max_move_m:
             return
         drained = dist * self.drain_per_cell
         self.battery[name] = max(0.0, self.battery[name] - drained)

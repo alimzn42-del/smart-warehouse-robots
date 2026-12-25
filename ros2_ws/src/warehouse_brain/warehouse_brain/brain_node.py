@@ -128,8 +128,10 @@ class BrainNode(Node):
         self.places['door'] = [{**stations['delivery_door'][0], 'yaw': DOOR_YAW}]
         self.places['charger'] = [{**p, 'yaw': CHARGER_YAW} for p in stations['charger']]
         self.charger_points = {point_of(p) for p in self.places['charger']}
-        self.low_battery = float(self.declare_parameter('low_threshold', 20.0).value)
-        self.charge_until = float(self.declare_parameter('charge_until', 95.0).value)
+        bat_cfg = read_yaml('warehouse_battery', 'battery.yaml')
+        self.low_battery = float(bat_cfg['low_threshold'])
+        self.charge_until = float(bat_cfg['charge_until'])
+        self.charge_per_second = float(bat_cfg['charge_per_second'])
         self.wait_poses = {place: self.make_wait_poses(place) for place in WAIT_CELLS}
         self.station_points = {point_of(self.places[place][0]) for place in WAIT_CELLS}
         self.locks = {}             # point -> robot name
@@ -285,6 +287,22 @@ class BrainNode(Node):
 
         client.call_async(request).add_done_callback(on_answer)
 
+    def charging_info(self):
+        """Return {robot_name: (extra_s, start_cell_or_None)} for charging robots."""
+        info = {}
+        for robot in self.robots.values():
+            pct = robot.battery * 100.0
+            charge_s = max(0.0, self.charge_until - pct) / self.charge_per_second
+            if robot.status == CHARGING:
+                info[robot.name] = (charge_s, None)
+            elif robot.status == GOING and robot.target in self.charger_points:
+                cell = self.grid.cell_at(robot.x, robot.y)
+                charger_cell = self.grid.cell_at(*robot.target)
+                walk_s = len(self.grid.path(cell, [charger_cell])) * (
+                    self.grid.time['move_cell_s'])
+                info[robot.name] = (walk_s + charge_s, charger_cell)
+        return info
+
     def give_tasks(self):
         """Ask the policy until no decision is left."""
         decision = self.state.next_decision()
@@ -292,11 +310,14 @@ class BrainNode(Node):
             kind, box = decision
             view = {robot.name: (self.grid.cell_at(robot.x, robot.y), list(robot.tasks))
                     for robot in self.robots.values()}
+            charging_info = self.charging_info()
             if isinstance(self.policy, RLPolicy):
                 batteries = {r.name: r.battery for r in self.robots.values()}
-                name, slot = self.policy.choose(self.state, kind, box, view, batteries)
+                name, slot = self.policy.choose(
+                    self.state, kind, box, view, batteries, charging_info)
             else:
-                name, slot = self.policy.choose(self.state, kind, box, view)
+                name, slot = self.policy.choose(
+                    self.state, kind, box, view, charging_info)
             if kind == 'store':
                 self.state.assign_store(box, slot, name)
                 shelf, level = self.state.slots[slot]
@@ -356,7 +377,8 @@ class BrainNode(Node):
                 robot.target = None
             else:
                 return
-        if (not robot.tasks
+        carrying = bool(robot.tasks) and robot.tasks[0].state == CARRIED
+        if (not carrying
                 and robot.status in (IDLE, PARKING)
                 and robot.battery * 100.0 < self.low_battery):
             pose = self.free_pose(robot, self.places['charger'])
@@ -427,12 +449,17 @@ class BrainNode(Node):
                 robot.status = IDLE             # a robot at its waiting point stays WAITING
             if not reached:
                 robot.retry_at = self.now_s() + RETRY_WAIT_S
-        elif reached:
-            if robot.target in self.charger_points:
+        elif robot.target in self.charger_points:
+            if reached:
                 robot.status = CHARGING
                 self.log(f'{robot.name} charging ({robot.battery * 100.0:.0f}%)')
             else:
-                self.work(robot)
+                robot.status = IDLE
+                robot.target = None
+                robot.retry_at = self.now_s() + RETRY_WAIT_S
+                self.warn(f'{robot.name} failed to reach charger, retrying')
+        elif reached:
+            self.work(robot)
         else:
             self.fail(robot, 'Nav2 did not reach the goal')
 
@@ -478,6 +505,9 @@ class BrainNode(Node):
         robot.tries += 1
         robot.retry_at = self.now_s() + RETRY_WAIT_S
         self.warn(f'{robot.name} failed (try {robot.tries}): {reason}')
+        if not robot.tasks:
+            robot.target = None
+            return
         box = robot.tasks[0]
         if robot.tries >= MAX_TRIES and box.state == CARRIED and box.slot is not None:
             self.change_shelf(robot, box)
