@@ -11,7 +11,7 @@ A central brain decides:
 2. which shelf slot each product goes to
 These two decisions are learned with Deep RL (DQN, CNN Q-network) in a
 simplified grid environment, then plugged into the ROS system.
-Simulation only. Deadline: 2026-12-23.
+Simulation only. Deadline: 2026-12-30.
 
 ## Final decisions (do not change them in code or in reviews)
 - D1: Simulation only; no hardware.
@@ -23,7 +23,8 @@ Simulation only. Deadline: 2026-12-23.
 - D5: Q-network is a fully convolutional CNN over the grid as a
   multi-channel image (occupancy, robots, customer, battery);
   one Q-value per cell.
-- D6: Battery is a software counter. RL or rule for charging: decided in task B16.
+- D6: Battery is a software counter. Charging is decided by a fixed
+  rule, not RL.
 - D7: Order generator has calm and peak periods.
 - D8: Storage factors (customer grouping, pickup time, access, limited good
   slots, congestion) are state information measured by the reward.

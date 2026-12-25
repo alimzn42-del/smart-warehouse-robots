@@ -20,6 +20,7 @@ RL (`DQN-CNN`, `b16_g_a99s0_best.pt`) vs `RuleBaseline` on `WarehouseEnvV3` acro
 - **Total reward:** Sum of per-second waiting penalties (`-(customer_wait + box_wait)`); negative values where **higher (closer to 0) is better**.
 - **Orders total:** Average number of customer orders per day.
 - **Order prep time mean / max (s):** Time a customer waited at the delivery door from arrival until all boxes of their order were handed over (**lower is better**).
+  This is counted from the customer's arrival. `shared/data_contract.md` section 8.3 defines preparation time differently: from `max(customer_arrived, order_completed)`. The time shown here is what the contract calls customer waiting time.
 - **Storage time mean (s):** Time a shelf box waited from arriving at pickup until a robot placed it on a shelf (**lower is better**).
 - **Robot distance (cells):** Total grid cells (meters) walked by all 3 robots combined (**lower is better**).
 - **Robot lock wait (s):** Total seconds robots spent waiting for another robot working on the same shared cell (pickup, shelf, door, or charger; **lower is better**).

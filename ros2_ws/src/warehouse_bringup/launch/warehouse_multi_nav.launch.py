@@ -2,6 +2,7 @@
 
 Start warehouse_multi_sim.launch.py first and wait for the Gazebo window, then:
   ros2 launch warehouse_bringup warehouse_multi_nav.launch.py
+Only the first N robots: add robot_count:=N (the same N as in the simulation).
 RViz for one robot, in its own terminal: warehouse_rviz.launch.py
 """
 
@@ -10,26 +11,36 @@ import os
 import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import GroupAction, IncludeLaunchDescription, TimerAction
+from launch.actions import (DeclareLaunchArgument, GroupAction, IncludeLaunchDescription,
+                            OpaqueFunction, TimerAction)
 from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
 
 # Seconds between two Nav2 starts. Starting everything at once overloads DDS discovery on WSL
 # (docs/tasks/M2_tb4_sim_fix_notes.md).
 NAV_GAP_S = 10.0
 
 
-def generate_launch_description():
+def load_robots(context):
+    """The first robot_count robots of config/robots.yaml, 0 = all."""
+    path = os.path.join(get_package_share_directory('warehouse_bringup'), 'config', 'robots.yaml')
+    with open(path, encoding='utf-8') as f:
+        robots = yaml.safe_load(f)['robots']
+    count = int(LaunchConfiguration('robot_count').perform(context))
+    if not 0 <= count <= len(robots):
+        raise RuntimeError(f'robot_count is {count}, allowed: 0 (all) to {len(robots)}')
+    return robots[:count] if count else robots
+
+
+def start_navigation(context):
     """One delayed warehouse_nav.launch.py per robot."""
     bringup_dir = get_package_share_directory('warehouse_bringup')
-    with open(os.path.join(bringup_dir, 'config', 'robots.yaml'), encoding='utf-8') as f:
-        robots = yaml.safe_load(f)['robots']
-
     actions = [
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 os.path.join(bringup_dir, 'launch', 'warehouse_keepout.launch.py'))),
     ]
-    for i, robot in enumerate(robots):
+    for i, robot in enumerate(load_robots(context)):
         nav = IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 os.path.join(bringup_dir, 'launch', 'warehouse_nav.launch.py')),
@@ -42,4 +53,12 @@ def generate_launch_description():
             }.items())
         # GroupAction keeps the arguments of one robot separate from the others
         actions.append(TimerAction(period=i * NAV_GAP_S, actions=[GroupAction([nav])]))
-    return LaunchDescription(actions)
+    return actions
+
+
+def generate_launch_description():
+    return LaunchDescription([
+        DeclareLaunchArgument('robot_count', default_value='0',
+                              description='Use the first N robots of robots.yaml, 0 = all'),
+        OpaqueFunction(function=start_navigation),
+    ])

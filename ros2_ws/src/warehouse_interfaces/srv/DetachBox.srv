@@ -1,7 +1,13 @@
-# The robot leaves the box it carries. Fails if it carries none or is not close to the place.
+# The robot leaves its box. Fails if it does not carry this box or is not close to the place.
+# Asked again after it is done (the answer was lost): success, nothing changes.
 string robot
+int32 order_id
+int32 box_index
 string place      # shelf name (shelf_4_5, config/shelf_coords.yaml) or "door"
 int32 level       # shelf only: 0 = lower floor, 1 = upper floor. Ignored for the door
+# When the brain first asked (simulation time); older than the last one = refused.
+# Leave it at 0 in a call by hand.
+float64 started_s
 ---
 bool success
 string message    # reason when success is false

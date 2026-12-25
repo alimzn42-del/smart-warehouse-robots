@@ -47,6 +47,10 @@ ros2 run warehouse_brain brain_node --ros-args \
 - Pickup and door are locked only by a robot near them; the others go to a waiting point.
 - Point busy: the robot waits and keeps its slot. This is not a failure.
 - Goal failed: try again after 5 s. After 3 failures with a box for a shelf: another shelf.
+- No answer: the same request is sent again. Grasp node after 5 s; Nav2 when the robot stands still
+  for 20 s at its goal or 90 s on the way (once, then the goal counts as failed). This is safe:
+  the grasp services answer success when the work is already done, and refuse a repeated request
+  that comes after a newer one of the same robot.
 - After every goal the brain checks the distance itself: Nav2 can report success for a new goal
   when it replaces another one at the last moment.
 
@@ -56,12 +60,13 @@ cd ros2_ws/src/warehouse_brain && python3 -m pytest test
 ```
 The comparison with the grid baseline needs `gymnasium`; without it, it is skipped.
 
-## Measured (three runs, 2026-12-24, `scenario_busy.json`, `gui:=false`)
+## Measured (four runs, 2026-12-24 and 2026-12-25 (run 4), `scenario_busy.json`, `gui:=false`)
 | Run | All 6 orders delivered after (simulation time) | Order preparation time | Failed goals |
 |---|---|---|---|
 | 1 | 506 s | 89 to 305 s, mean 184 s | 0 |
 | 2 | 577 s | 133 to 332 s, mean 243 s | 0 |
 | 3 (shelf locks open at 0.7 m) | 668 s | 261 to 437 s, mean 357 s | 0 |
+| 4 (lost answers handled) | 712 s | 174 to 440 s, mean 351 s | 0 |
 
 The same scenario does not give the same times twice (run 3 ran at 0.5 to 0.8 of real time),
 so one run is not enough for a comparison.
@@ -80,7 +85,6 @@ Run 1: simulation speed about 97% of real time in the second half of the run;
 - The change of shelf after 3 failures has not happened in a Gazebo run yet.
 - If a shelf can never be reached and all other slots are taken or reserved, the robot keeps
   trying that shelf and the other robots can end up waiting behind it.
-- There is no timeout: if an answer of Nav2 or of the grasp node is lost, that robot stops working.
 - Taking and leaving a box takes no time in Gazebo, but the policy counts the handling times of
   `env_v3.yaml`. Times from Gazebo and from the grid env cannot be compared directly.
 - Robot positions come from Gazebo (`/robotN/true_pose`), not from AMCL.
