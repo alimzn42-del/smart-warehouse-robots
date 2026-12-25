@@ -24,7 +24,11 @@ def generate_launch_description():
     with open(os.path.join(bringup_dir, 'config', 'robots.yaml'), encoding='utf-8') as f:
         robots = yaml.safe_load(f)['robots']
 
-    actions = []
+    actions = [
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(bringup_dir, 'launch', 'warehouse_keepout.launch.py'))),
+    ]
     for i, robot in enumerate(robots):
         nav = IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
