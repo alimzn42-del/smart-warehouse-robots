@@ -2,6 +2,7 @@
 # Box key = (order_id, box_index), shared/data_contract.md section 6.2
 int32 order_id
 int32 box_index
+float64 started_s   # when the brain first asked (simulation time): the same = repeated request
 ---
 bool success
 string message    # reason when success is false
