@@ -7,6 +7,7 @@ Robot names and start poses: config/robots.yaml.
 Usage:
   ros2 launch warehouse_bringup warehouse_multi_sim.launch.py
 Without the Gazebo window (less load): add gui:=false
+Only the first N robots of robots.yaml: add robot_count:=N
 """
 
 import os
@@ -17,7 +18,8 @@ import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (AppendEnvironmentVariable, DeclareLaunchArgument,
-                            IncludeLaunchDescription, LogInfo, RegisterEventHandler, TimerAction)
+                            IncludeLaunchDescription, LogInfo, OpaqueFunction,
+                            RegisterEventHandler, TimerAction)
 from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
@@ -51,13 +53,15 @@ BRIDGE_TOPICS = [
 ]
 
 
-def load_robots(path):
-    """List of robots (name, x, y, yaw) from config/robots.yaml."""
+def load_robots(context):
+    """The first robot_count robots of config/robots.yaml, 0 = all."""
+    path = os.path.join(get_package_share_directory('warehouse_bringup'), 'config', 'robots.yaml')
     with open(path, encoding='utf-8') as f:
         robots = yaml.safe_load(f)['robots']
-    if not robots:
-        raise RuntimeError(f'no robots in {path}')
-    return robots
+    count = int(LaunchConfiguration('robot_count').perform(context))
+    if not 0 <= count <= len(robots):
+        raise RuntimeError(f'robot_count is {count}, allowed: 0 (all) to {len(robots)}')
+    return robots[:count] if count else robots
 
 
 def replace_once(text, old, new):
@@ -118,13 +122,14 @@ def robot_nodes(xacro_file, ns, x, y, yaw, spawn_delay_s):
     return [state_publisher, bridge, delayed_spawn], spawn
 
 
-def generate_launch_description():
+def start_simulation(context):
+    """Runs at launch time, when the value of robot_count is known."""
     bringup_dir = get_package_share_directory('warehouse_bringup')
     world_dir = get_package_share_directory('warehouse_world')
     tb4_desc_dir = get_package_share_directory('nav2_minimal_tb4_description')
     gz_sim_dir = get_package_share_directory('ros_gz_sim')
 
-    robots = load_robots(os.path.join(bringup_dir, 'config', 'robots.yaml'))
+    robots = load_robots(context)
     world_file = os.path.join(world_dir, 'worlds', 'warehouse.sdf')
     robot_xacro = os.path.join(bringup_dir, 'urdf', 'turtlebot4_no_camera.urdf.xacro')
     gz_sim_launch = os.path.join(gz_sim_dir, 'launch', 'gz_sim.launch.py')
@@ -164,10 +169,10 @@ def generate_launch_description():
         actions += robot_actions
         waiting[spawn] = robot['name']
 
-    def on_process_exit(event, context):
+    def on_process_exit(event, exit_context):
         """Report a failed spawn; open the window when all spawns ended, in any order."""
         robot = waiting.pop(event.action, None)
-        if robot is None or context.is_shutdown:
+        if robot is None or exit_context.is_shutdown:
             return None
         result = []
         if event.returncode != 0:
@@ -178,7 +183,14 @@ def generate_launch_description():
 
     # First in the list, so it is active before the first spawn starts
     actions.insert(0, RegisterEventHandler(OnProcessExit(on_exit=on_process_exit)))
-    actions.insert(0, DeclareLaunchArgument(
-        'gui', default_value='true', description='Open the Gazebo window: true or false'))
+    return actions
 
-    return LaunchDescription(actions)
+
+def generate_launch_description():
+    return LaunchDescription([
+        DeclareLaunchArgument('gui', default_value='true',
+                              description='Open the Gazebo window: true or false'),
+        DeclareLaunchArgument('robot_count', default_value='0',
+                              description='Use the first N robots of robots.yaml, 0 = all'),
+        OpaqueFunction(function=start_simulation),
+    ])
