@@ -22,7 +22,7 @@ YAW_GOAL_TOLERANCE = 0.1    # rad (0.25): the robot stops facing the shelf
 AMCL_UPDATE_MIN_D = 0.1     # m (0.25): correct the pose after a shorter move
 AMCL_UPDATE_MIN_A = 0.1     # rad (0.2): correct the pose after a smaller turn
 AMCL_MAX_BEAMS = 180        # (60): lidar beams compared with the map per correction
-MAX_PATH_ANGLE = 0.5        # rad (1.0): turn on the spot when the path is more to the side than this.
+MAX_PATH_ANGLE = 0.5        # rad (1.0): above this angle the critic pushes the robot to face the path.
                             # With 1.0 robots stood up to 50 s before the door and the pickup,
                             # about 50 deg off the path
 

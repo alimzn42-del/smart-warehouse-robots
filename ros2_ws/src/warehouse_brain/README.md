@@ -68,12 +68,24 @@ so one run is not enough for a comparison.
 Run 1: simulation speed about 97% of real time in the second half of the run;
 30 to 45% in the first 160 s, while another load was on the PC (cause not known).
 
+All runs in this table were made with Nav2's default path angle limit (1.0 rad). Since B27 it is
+0.5 rad (`MAX_PATH_ANGLE` in `warehouse_nav.launch.py`): with 1.0 rad, robots stood up to 50 s
+before the door and the pickup. Same scenario, one run each, 2026-12-24:
+
+| PC | Path angle limit | `Failed to make progress` | Longest trip to the pickup | Mean preparation time |
+|---|---|---|---|---|
+| Baraa | 1.0 rad | 16 | 57 s | 237 s |
+| Baraa | 0.5 rad | 0 | 17 s | 144 s |
+| Mohammed | 1.0 rad | 7 | 65 s | 217 s |
+| Mohammed | 0.5 rad | 1 | 22 s | 174 s |
+
 ## Known limits
 - No battery yet (A6).
 - A task stays with the robot that got it, as in the grid env. The 305 s of run 1 are mostly one box
   that waited 168 s for its robot.
 - The waiting point at cell (2, 6) is next to the stop points of `shelf_1_8` and `shelf_2_8`.
-  Likely the reason why one storage trip there took 60 s. A lock therefore opens already 0.7 m from
+  One storage trip there took 60 s; the cause is not known. It may be the same stop as in B27.
+  A lock opens already 0.7 m from
   a shelf stop point: with 1.0 m, a robot at (2, 6) or (2, 3) could keep the lock of the shelf next
   to it and block the robot at the pickup forever. The brain checks these distances when it starts.
   In run 3, robots stopped at (2, 6) 0.92 to 0.97 m from the stop point of `shelf_2_8`.
