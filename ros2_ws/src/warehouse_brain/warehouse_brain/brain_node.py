@@ -38,6 +38,14 @@ LEAVE_DISTANCE_M = 0.7
 STATION_LEAVE_M = 1.5       # same, for the pickup and the door
 STATION_LOCK_M = 4.0        # the pickup and the door are locked only from this distance
 REACHED_M = 0.5             # farther than this from the goal, it was not really reached
+# An answer of Nav2 or of the grasp node can get lost (WSL). Then the same request is sent again;
+# this is safe: a robot that is already there answers at once, and the grasp services answer
+# success when the work is already done and refuse late repeats. Times in simulation seconds.
+ANSWER_S = 5.0              # a grasp service has not answered
+STILL_NEAR_S = 20.0         # a robot with a goal stands still at its goal
+STILL_S = 90.0              # ... or on the way. Longer: Nav2 first tries to free itself
+STILL_M = 0.1               # a robot that moved less than this stands still
+MAX_REPEATS = 1             # then the goal counts as failed
 GOAL_TOLERANCE_M = 0.25     # Nav2 stops this far from a goal (xy_goal_tolerance)
 HOME_TOLERANCE_M = 0.5      # closer than this to its parking place, the robot is parked
 PICKUP_YAW = math.pi        # facing the line
@@ -89,6 +97,13 @@ class Robot:
         self.tasks = deque()        # boxes, the current one first
         self.status = IDLE
         self.goal_id = 0            # number of the last goal; answers of older goals are ignored
+        self.goal = None            # pose of the goal that has no result yet
+        self.handle = None          # Nav2 handle of this goal, to cancel it
+        self.repeats = 0            # how often this goal was sent again
+        self.still_at = None        # where and since when the robot stands still
+        self.still_s = 0.0
+        self.work_started = 0.0     # when the last attach or detach was first sent; its number
+        self.work_s = 0.0           # when it was last sent
         self.target = None          # locked point it goes to or works at
         self.tries = 0
         self.retry_at = 0.0
@@ -125,6 +140,7 @@ class BrainNode(Node):
         self.wait_poses = {place: self.make_wait_poses(place) for place in WAIT_CELLS}
         self.station_points = {point_of(self.places[place][0]) for place in WAIT_CELLS}
         self.locks = {}             # point -> robot name
+        self.box_requests = {}      # spawn or remove, not done yet -> (client, request, time)
 
         self.robots = {}
         for entry in read_yaml('warehouse_bringup', 'robots.yaml')['robots']:
@@ -233,7 +249,9 @@ class BrainNode(Node):
         self.process_handovers(now)
         self.give_tasks()
         self.open_locks()
+        self.repeat_box_requests(now)
         for robot in self.robots.values():
+            self.check_answer(robot, now)
             self.drive(robot, now)
 
     def process_events(self, now):
@@ -242,7 +260,8 @@ class BrainNode(Node):
             data = event['data']
             if event['type'] == 'box_arrived':
                 self.log(f"box {data['order_id']}/{data['box_index']} arrived")
-                self.call_box_service(self.spawn_client, SpawnBox.Request(),
+                self.call_box_service(self.spawn_client,
+                                      SpawnBox.Request(started_s=self.clock_s()),
                                       data['order_id'], data['box_index'])
             else:
                 self.log(f"{event['type']}: order {data['order_id']}")
@@ -255,20 +274,33 @@ class BrainNode(Node):
             for box in self.state.boxes_of(order.order_id):
                 self.call_box_service(self.remove_client, RemoveBox.Request(),
                                       box.order_id, box.box_index)
-        if self.state.finished() and not self.done:
+        # Wait for the removes too: a box left at the door would block a second run
+        if self.state.finished() and not self.box_requests and not self.done:
             self.done = True
             self.log('ALL ORDERS DELIVERED')
 
     def call_box_service(self, client, request, order_id, box_index):
-        """Call spawn_box or remove_box; only a refusal is logged."""
+        """Call spawn_box or remove_box; repeat_box_requests repeats it until it succeeds."""
         request.order_id, request.box_index = order_id, box_index
+        key = (client.srv_name, order_id, box_index)
+        self.box_requests[key] = (client, request, self.now_s())
+        client.call_async(request).add_done_callback(partial(self.on_box_answer, key))
 
-        def on_answer(future):
-            answer = future.result()
-            if not answer.success:
-                self.warn(f'{client.srv_name} refused: {answer.message}')
+    def on_box_answer(self, key, future):
+        """Forget a spawn or remove request that succeeded."""
+        answer = future.result()
+        if answer.success:
+            self.box_requests.pop(key, None)
+        elif key in self.box_requests:
+            self.warn(f'{key[0]} refused: {answer.message}')
 
-        client.call_async(request).add_done_callback(on_answer)
+    def repeat_box_requests(self, now):
+        """Send every spawn or remove request again that did not succeed in time."""
+        for key, (client, request, sent_s) in list(self.box_requests.items()):
+            if now - sent_s > ANSWER_S:
+                name, order_id, box_index = key
+                self.warn(f'{name} for box {order_id}/{box_index}: sending it again')
+                self.call_box_service(client, request, order_id, box_index)
 
     def give_tasks(self):
         """Ask the policy until no decision is left."""
@@ -349,6 +381,33 @@ class BrainNode(Node):
             self.log(f'{robot.name} -> parking')
             self.send_goal(robot, robot.home, PARKING)
 
+    def check_answer(self, robot, now):
+        """Send the request of a robot again when its answer seems to be lost."""
+        if robot.goal is not None:
+            self.check_goal(robot, now)
+        elif robot.status == WORKING and now - robot.work_s > ANSWER_S:
+            self.warn(f'{robot.name}: no answer of the grasp node, asking again')
+            self.send_work(robot)
+
+    def check_goal(self, robot, now):
+        """Send the goal again when the robot stands still for too long."""
+        if robot.distance(robot.still_at) > STILL_M:
+            robot.still_at, robot.still_s = (robot.x, robot.y), now
+            return
+        near = robot.distance(point_of(robot.goal)) <= REACHED_M
+        if now - robot.still_s < (STILL_NEAR_S if near else STILL_S):
+            return
+        if robot.repeats >= MAX_REPEATS:
+            self.warn(f'{robot.name}: still no answer of Nav2')
+            if robot.handle is not None:
+                robot.handle.cancel_goal_async()
+            self.on_goal_end(robot, robot.goal_id, False)
+            return
+        self.warn(f'{robot.name}: stands still without an answer of Nav2, sending the goal again')
+        repeats = robot.repeats + 1
+        self.send_goal(robot, robot.goal, robot.status)
+        robot.repeats = repeats
+
     def go_locked(self, robot, pose, status, text):
         """Lock a point in the name of the robot and send the robot there."""
         robot.target = point_of(pose)
@@ -365,6 +424,10 @@ class BrainNode(Node):
         goal.pose.pose.orientation.z = math.sin(pose['yaw'] / 2)
         goal.pose.pose.orientation.w = math.cos(pose['yaw'] / 2)
         robot.status = status
+        robot.goal = pose
+        robot.handle = None
+        robot.repeats = 0
+        robot.still_at, robot.still_s = (robot.x, robot.y), self.now_s()
         robot.goal_id += 1
         robot.nav.send_goal_async(goal).add_done_callback(
             partial(self.on_goal_answer, robot, robot.goal_id))
@@ -375,14 +438,17 @@ class BrainNode(Node):
         if not handle.accepted:
             self.on_goal_end(robot, goal_id, False)
             return
+        if goal_id == robot.goal_id:
+            robot.handle = handle
         handle.get_result_async().add_done_callback(
             lambda result: self.on_goal_end(
                 robot, goal_id, result.result().status == GoalStatus.STATUS_SUCCEEDED))
 
     def on_goal_end(self, robot, goal_id, reached):
         """Continue after the end of a goal."""
-        if goal_id != robot.goal_id:
-            return                                  # an older goal that was replaced
+        if goal_id != robot.goal_id or robot.goal is None:
+            return                                  # an older goal, or already ended
+        robot.goal = None
         if reached and robot.status != PARKING and robot.distance(robot.target) > REACHED_M:
             # Nav2 finished the replaced goal and reported it for the new one: send it again
             self.warn(f'{robot.name}: goal ended {robot.distance(robot.target):.2f} m too early, '
@@ -402,6 +468,11 @@ class BrainNode(Node):
     def work(self, robot):
         """Take or leave the box of the current task."""
         robot.status = WORKING
+        robot.work_started = self.clock_s()
+        self.send_work(robot)
+
+    def send_work(self, robot):
+        """Ask the grasp node; a repeated request keeps its start time, the first answer counts."""
         box = robot.tasks[0]
         if box.state == CARRIED:
             client, request = self.detach_client, DetachBox.Request()
@@ -411,12 +482,17 @@ class BrainNode(Node):
                 request.place, request.level = self.state.slots[box.slot]
         else:
             client, request = self.attach_client, AttachBox.Request()
-            request.order_id, request.box_index = box.order_id, box.box_index
         request.robot = robot.name
-        client.call_async(request).add_done_callback(partial(self.on_work_done, robot, box))
+        request.started_s = robot.work_started
+        request.order_id, request.box_index = box.order_id, box.box_index
+        robot.work_s = self.now_s()
+        client.call_async(request).add_done_callback(
+            partial(self.on_work_done, robot, robot.work_started, box))
 
-    def on_work_done(self, robot, box, future):
+    def on_work_done(self, robot, started, box, future):
         """Update the state after the grasp service answered."""
+        if started != robot.work_started or robot.status != WORKING:
+            return                                  # late answer of a request that already ended
         answer = future.result()
         if not answer.success:
             self.fail(robot, answer.message)

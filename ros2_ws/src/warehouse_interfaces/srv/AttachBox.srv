@@ -1,7 +1,11 @@
-# The robot takes a box. Fails if it is not close to the box or already carries one.
+# The robot takes a box. Fails if it is not close to the box or already carries another one.
+# Asked again after it is done (the answer was lost): success, nothing changes.
 string robot      # robot1, robot2, ... (config/robots.yaml)
 int32 order_id
 int32 box_index
+# When the brain first asked (simulation time); older than the last one = refused.
+# Leave it at 0 in a call by hand.
+float64 started_s
 ---
 bool success
 string message    # reason when success is false

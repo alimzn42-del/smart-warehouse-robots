@@ -5,6 +5,9 @@ The central brain (M17) decides; this node only carries out one box movement per
   /attach_box  a robot takes a box; the box then follows the robot
   /detach_box  the robot leaves its box on a shelf floor or at the delivery door
   /remove_box  the customer takes a box from the door
+Every service can be asked again safely: if the work is already done, the answer is success.
+The brain needs this, because an answer can get lost on WSL. A repeated request that comes late,
+after a newer one of the same robot, is refused: it would undo the newer work.
 Boxes are only visible shapes (no collision, no weight), so they do not disturb the robots.
 The shelf hides its boxes from above, so every stored box also has a flat label of the same
 colour on top of the shelf: the half towards the pickup = lower floor, towards the door = upper.
@@ -13,6 +16,7 @@ colour on top of the shelf: the half towards the pickup = lower floor, towards t
 import colorsys
 import math
 import os
+import time
 
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import Pose, PoseStamped
@@ -38,6 +42,7 @@ BOX_GAP_M = 0.24
 LABEL_SIZE_M = (0.34, 0.7, 0.03)
 LABEL_OFFSET_M = 0.19       # from the shelf centre: - for the lower floor, + for the upper floor
 LABEL_HIDDEN_Z_M = -1.0     # under the ground while the box is not on a shelf
+MOVE_TIMEOUT_S = 1.0        # real time; after it, a carried box is moved again without the answer
 
 BOX_SDF = """<sdf version="1.9"><model name="box"><static>true</static><link name="link">
 <visual name="visual"><geometry><box><size>{size}</size></box></geometry>
@@ -84,7 +89,9 @@ class GraspNode(Node):
         # Spot: floor of the shelf, or position in the rows at the pickup and the door.
         self.boxes = {}
         self.robot_pose = dict.fromkeys(robots)     # last true pose, None before the first one
-        self.moving = {}                            # robot -> last move request sent to Gazebo
+        self.last_started = dict.fromkeys(robots, 0.0)      # started_s of the last request
+        self.created = {}                           # box that Gazebo has created -> started_s
+        self.moving = {}                            # robot -> (last move request, time)
 
         # Reentrant: a service may wait for Gazebo while other callbacks keep running
         group = ReentrantCallbackGroup()
@@ -152,6 +159,13 @@ class GraspNode(Node):
         """Name of the box on the robot, or None."""
         return next((box for box, (place, _) in self.boxes.items() if place == robot), None)
 
+    def is_late(self, robot, started_s):
+        """Return True for a request that is older than the last one of this robot."""
+        if 0 < started_s < self.last_started[robot]:
+            return True
+        self.last_started[robot] = max(started_s, self.last_started[robot])     # 0 = by hand
+        return False
+
     # ---- Gazebo ----
 
     def create(self, name, size, color, pose):
@@ -183,12 +197,14 @@ class GraspNode(Node):
         """Save the robot pose; if it carries a box, move the box along."""
         self.robot_pose[robot] = pose
         box = self.carried_by(robot)
-        last = self.moving.get(robot)
-        if box is None or (last is not None and not last.done()):
+        if box is None:
+            return
+        last, sent_s = self.moving.get(robot, (None, 0.0))
+        if last is not None and not last.done() and time.monotonic() - sent_s < MOVE_TIMEOUT_S:
             return
         carried = make_pose(pose.position.x, pose.position.y, CARRY_Z_M)
         carried.orientation = pose.orientation
-        self.moving[robot] = self.move(box, carried)
+        self.moving[robot] = (self.move(box, carried), time.monotonic())
 
     # ---- services ----
 
@@ -205,18 +221,26 @@ class GraspNode(Node):
     async def on_spawn(self, request, response):
         """Show a new box at the pickup point."""
         box = box_name(request.order_id, request.box_index)
-        if box in self.boxes:
-            return self.answer(response, f'{box} already exists')
+        if box in self.created:
+            if request.started_s != self.created[box]:
+                return self.answer(response, f'{box} of an earlier run is still at '
+                                             f'{self.boxes[box][0]}: restart the simulation too')
+            return self.answer(response, '', f'{box} already exists')
         if not self.gz_spawn.service_is_ready():
             return self.answer(response, 'Gazebo services are not available')
-        spot = self.free_spot('pickup')
-        self.boxes[box] = ('pickup', spot)
+        if box not in self.boxes:
+            self.boxes[box] = ('pickup', self.free_spot('pickup'))
+        spot = self.boxes[box][1]
         # One colour per order: the golden ratio spreads the hues of neighbouring orders
         color = colorsys.hsv_to_rgb(request.order_id * 0.618 % 1.0, 0.9, 0.95)
         result = await self.create(box, [BOX_SIZE_M] * 3, color, self.place_pose('pickup', spot))
         if not result.success:
-            del self.boxes[box]
+            if box not in self.created:
+                self.boxes.pop(box, None)
             return self.answer(response, f'Gazebo did not create {box}')
+        if box not in self.boxes:       # the answer came after the customer took the box
+            return self.answer(response, '', f'{box} is already gone')
+        self.created[box] = request.started_s
         await self.create(label_name(box), LABEL_SIZE_M, color, self.label_pose('pickup', spot))
         return self.answer(response, '', f'{box} at pickup')
 
@@ -225,9 +249,13 @@ class GraspNode(Node):
         robot, box = request.robot, box_name(request.order_id, request.box_index)
         if robot not in self.robot_pose:
             return self.answer(response, f'unknown robot {robot}')
+        if self.is_late(robot, request.started_s):
+            return self.answer(response, f'late request of {robot} to take {box}')
         if box not in self.boxes:
             return self.answer(response, f'{box} does not exist')
         place = self.boxes[box][0]
+        if place == robot:
+            return self.answer(response, '', f'{robot} already has {box}')
         if place in self.robot_pose:
             return self.answer(response, f'{box} is already on {place}')
         if self.carried_by(robot):
@@ -242,28 +270,38 @@ class GraspNode(Node):
     async def on_detach(self, request, response):
         """Leave the carried box on a shelf floor or at the door."""
         robot, place = request.robot, request.place
+        box = box_name(request.order_id, request.box_index)
         if robot not in self.robot_pose:
             return self.answer(response, f'unknown robot {robot}')
-        box = self.carried_by(robot)
-        if box is None:
-            return self.answer(response, f'{robot} carries no box')
-        if place in self.shelves:
-            spot = request.level
-            if not 0 <= spot < self.levels:
-                return self.answer(response, f'level {spot} does not exist')
-            if (place, spot) in self.boxes.values():
-                return self.answer(response, f'{place} level {spot} is not free')
-        elif place == 'door':
-            spot = self.free_spot('door')
-        else:
-            return self.answer(response, f'unknown place {place}')
-        error = self.reach_error(robot, place)
-        if error:
-            return self.answer(response, error)
-        self.boxes[box] = (place, spot)     # stops following the robot
+        if self.is_late(robot, request.started_s):
+            return self.answer(response, f'late request of {robot} to leave {box}')
+        if box not in self.boxes:
+            return self.answer(response, f'{box} does not exist')
+        where, spot = self.boxes[box]
+        # Already there: an earlier request did it, but its answer was lost
+        done = where == place and (place == 'door' or spot == request.level)
+        if not done:
+            if where != robot:
+                return self.answer(response, f'{robot} does not carry {box}, it is at {where}')
+            if place in self.shelves:
+                spot = request.level
+                if not 0 <= spot < self.levels:
+                    return self.answer(response, f'level {spot} does not exist')
+                if (place, spot) in self.boxes.values():
+                    return self.answer(response, f'{place} level {spot} is not free')
+            elif place == 'door':
+                spot = self.free_spot('door')
+            else:
+                return self.answer(response, f'unknown place {place}')
+            error = self.reach_error(robot, place)
+            if error:
+                return self.answer(response, error)
+            self.boxes[box] = (place, spot)     # stops following the robot
+        # Also when done: the lost answer may be the one of this move
         result = await self.move(box, self.place_pose(place, spot))
         if not result.success:
-            self.boxes[box] = (robot, 0)
+            if not done:
+                self.boxes[box] = (robot, 0)
             return self.answer(response, f'Gazebo did not move {box}')
         if place in self.shelves:
             await self.move(label_name(box), self.label_pose(place, spot))
@@ -272,13 +310,16 @@ class GraspNode(Node):
     async def on_remove(self, request, response):
         """Delete a box that the customer took from the door."""
         box = box_name(request.order_id, request.box_index)
-        if self.boxes.get(box, ('', 0))[0] != 'door':
+        if box not in self.boxes:
+            return self.answer(response, '', f'{box} is already gone')
+        if self.boxes[box][0] != 'door':
             return self.answer(response, f'{box} is not at the door')
         result = await self.delete(box)
         if not result.success:
             return self.answer(response, f'Gazebo did not delete {box}')
         await self.delete(label_name(box))
         self.boxes.pop(box, None)
+        self.created.pop(box, None)       # a second run may use the same box number
         return self.answer(response, '', f'{box} given to the customer')
 
 
