@@ -35,7 +35,11 @@ def load_robots(context):
 def start_navigation(context):
     """One delayed warehouse_nav.launch.py per robot."""
     bringup_dir = get_package_share_directory('warehouse_bringup')
-    actions = []
+    actions = [
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(bringup_dir, 'launch', 'warehouse_keepout.launch.py'))),
+    ]
     for i, robot in enumerate(load_robots(context)):
         nav = IncludeLaunchDescription(
             PythonLaunchDescriptionSource(

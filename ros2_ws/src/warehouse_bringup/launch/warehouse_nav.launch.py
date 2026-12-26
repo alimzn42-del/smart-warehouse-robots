@@ -41,7 +41,7 @@ def add_namespace(node, ns, found):
             found[value] = found.get(value, 0) + 1
 
 
-def write_params(base_file, ns, x, y, yaw):
+def write_params(base_file, ns, x, y, yaw, keepout=True):
     """Nav2's default parameters + our changes, written to a file in /tmp. Returns its path."""
     with open(base_file, encoding='utf-8') as f:
         params = yaml.safe_load(f)
@@ -57,6 +57,19 @@ def write_params(base_file, ns, x, y, yaw):
     controller = params['controller_server']['ros__parameters']
     controller['general_goal_checker']['yaw_goal_tolerance'] = YAW_GOAL_TOLERANCE
     controller['FollowPath']['PathAngleCritic']['max_angle_to_furthest'] = MAX_PATH_ANGLE
+
+    if keepout:
+        for costmap_name in ('global_costmap', 'local_costmap'):
+            cm = params[costmap_name][costmap_name]['ros__parameters']
+            filters = list(cm.get('filters', []))
+            if 'keepout_filter' not in filters:
+                filters.append('keepout_filter')
+            cm['filters'] = filters
+            cm['keepout_filter'] = {
+                'plugin': 'nav2_costmap_2d::KeepoutFilter',
+                'enabled': True,
+                'filter_info_topic': '/costmap_filter_info',
+            }
 
     if ns:
         found = {}
@@ -79,8 +92,9 @@ def start_nav2(context):
     ns = LaunchConfiguration('namespace').perform(context)
     x, y, yaw = (float(LaunchConfiguration(name).perform(context))
                  for name in ('x_pose', 'y_pose', 'yaw'))
+    keepout = LaunchConfiguration('keepout').perform(context).lower() == 'true'
     params_file = write_params(
-        os.path.join(nav2_dir, 'params', 'nav2_params.yaml'), ns, x, y, yaw)
+        os.path.join(nav2_dir, 'params', 'nav2_params.yaml'), ns, x, y, yaw, keepout)
     namespace_args = {'namespace': ns, 'use_namespace': 'true' if ns else 'false'}
 
     actions = [IncludeLaunchDescription(
@@ -114,5 +128,6 @@ def generate_launch_description():
         DeclareLaunchArgument('y_pose', default_value='8.5', description='Start y in the map (m)'),
         DeclareLaunchArgument('yaw', default_value='0.0', description='Start heading (rad)'),
         DeclareLaunchArgument('rviz', default_value='true', description='Open RViz: true or false'),
+        DeclareLaunchArgument('keepout', default_value='true', description='Enable keepout filter: true or false'),
         OpaqueFunction(function=start_nav2),
     ])

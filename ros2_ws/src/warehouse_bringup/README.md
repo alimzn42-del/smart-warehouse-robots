@@ -39,3 +39,19 @@ All in one command, with the grasp node, for the central brain (`warehouse_brain
 `ros2 launch warehouse_bringup warehouse_system.launch.py`
 
 Goals go to `/robotN/navigate_to_pose`, with the same message as above.
+
+## Keepout zones (A7)
+- Keepout mask generated from shared/layout_spec.yaml (cell (14, 4) -> 14.0-15.0 m x 4.0-5.0 m, next to the delivery door):
+  - ros2_ws/src/warehouse_world/maps/keepout_mask.pgm (319x162, 400 blocked pixels, aligned with map.yaml)
+  - ros2_ws/src/warehouse_world/maps/keepout_mask.yaml
+- Shared Nav2 servers launched by warehouse_keepout.launch.py (included once in warehouse_multi_nav.launch.py):
+  - filter_mask_server (/keepout_filter_mask)
+  - costmap_filter_info_server (/costmap_filter_info)
+  - lifecycle_manager_costmap_filters
+- warehouse_nav.launch.py enables nav2_costmap_2d::KeepoutFilter on both global and local costmaps (toggle with keepout:=true/false).
+- Regenerate and check the mask:
+```bash
+python3 ros2_ws/src/warehouse_world/tools/generate_keepout_mask.py
+python3 ros2_ws/src/warehouse_world/tools/check_keepout_mask.py
+```
+- Verified live on /robot1/global_costmap/costmap: keepout (14.5, 4.5) cost = 100, free (12.5, 3.5) cost = 0.
