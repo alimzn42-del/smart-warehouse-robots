@@ -15,6 +15,8 @@
   <exec_depend>warehouse_interfaces</exec_depend>
   <exec_depend>warehouse_world</exec_depend>
   <exec_depend>warehouse_bringup</exec_depend>
+  <exec_depend>warehouse_battery</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
 
   <test_depend>ament_copyright</test_depend>

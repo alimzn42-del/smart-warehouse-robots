@@ -1,0 +1,7 @@
+# Shared battery settings for warehouse_battery and warehouse_brain (task A6).
+# Mirrors ai/configs/env_v3.yaml robots.battery.
+max_capacity: 100.0
+drain_per_cell: 0.5
+charge_per_second: 2.0
+low_threshold: 20.0
+charge_until: 95.0

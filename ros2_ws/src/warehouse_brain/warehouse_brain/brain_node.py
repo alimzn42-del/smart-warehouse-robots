@@ -21,6 +21,7 @@ import rclpy
 from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.parameter import Parameter
+from sensor_msgs.msg import BatteryState
 from warehouse_brain.rl_policy import RLPolicy
 from warehouse_brain.rule_policy import RulePolicy
 from warehouse_brain.status_publisher import StatusPublisher
@@ -50,6 +51,7 @@ GOAL_TOLERANCE_M = 0.25     # Nav2 stops this far from a goal (xy_goal_tolerance
 HOME_TOLERANCE_M = 0.5      # closer than this to its parking place, the robot is parked
 PICKUP_YAW = math.pi        # facing the line
 DOOR_YAW = 0.0              # facing the customer
+CHARGER_YAW = -math.pi / 2  # facing the bottom wall charger
 # Cells where robots wait for a station; both are in the inner lanes of the corridors
 WAIT_CELLS = {'pickup': [(2, 6), (2, 3)], 'door': [(12, 6), (12, 3)]}
 
@@ -59,6 +61,7 @@ PARKING = 'parking'         # on the way to its parking place, can be interrupte
 WAITING = 'waiting'         # on the way to a waiting point or standing there
 GOING = 'going'             # on the way to a locked point
 WORKING = 'working'         # the grasp service is moving a box
+CHARGING = 'charging'       # sitting on a charger until charge_until
 
 
 def read_yaml(package, name):
@@ -108,6 +111,7 @@ class Robot:
         self.tries = 0
         self.retry_at = 0.0
         self.banned = set()         # slots that could not be reached with the current box
+        self.battery = 1.0          # fraction 0..1 from /<name>/battery (A6)
 
     def distance(self, point):
         """Return the distance to a point in metres."""
@@ -137,6 +141,12 @@ class BrainNode(Node):
         stations = coords['stations']
         self.places['pickup'] = [{**stations['pickup'][0], 'yaw': PICKUP_YAW}]
         self.places['door'] = [{**stations['delivery_door'][0], 'yaw': DOOR_YAW}]
+        self.places['charger'] = [{**p, 'yaw': CHARGER_YAW} for p in stations['charger']]
+        self.charger_points = {point_of(p) for p in self.places['charger']}
+        bat_cfg = read_yaml('warehouse_battery', 'battery.yaml')
+        self.low_battery = float(bat_cfg['low_threshold'])
+        self.charge_until = float(bat_cfg['charge_until'])
+        self.charge_per_second = float(bat_cfg['charge_per_second'])
         self.wait_poses = {place: self.make_wait_poses(place) for place in WAIT_CELLS}
         self.station_points = {point_of(self.places[place][0]) for place in WAIT_CELLS}
         self.locks = {}             # point -> robot name
@@ -150,6 +160,9 @@ class BrainNode(Node):
             self.robots[name] = Robot(name, home, nav)
             self.create_subscription(
                 PoseStamped, f'/{name}/true_pose', partial(self.on_pose, self.robots[name]), 1)
+            self.create_subscription(
+                BatteryState, f'/{name}/battery',
+                partial(self.on_battery, self.robots[name]), 10)
 
         self.spawn_client = self.create_client(SpawnBox, 'spawn_box')
         self.attach_client = self.create_client(AttachBox, 'attach_box')
@@ -232,6 +245,10 @@ class BrainNode(Node):
         """Save the position of a robot."""
         robot.x, robot.y = msg.pose.position.x, msg.pose.position.y
 
+    def on_battery(self, robot, msg):
+        """Save the battery fraction (0..1) of a robot."""
+        robot.battery = float(msg.percentage)
+
     # ---- main loop ----
 
     def tick(self):
@@ -302,6 +319,32 @@ class BrainNode(Node):
                 self.warn(f'{name} for box {order_id}/{box_index}: sending it again')
                 self.call_box_service(client, request, order_id, box_index)
 
+    def must_charge(self, robot):
+        """Return True when the battery is low and the robot carries no box."""
+        carrying = bool(robot.tasks) and robot.tasks[0].state == CARRIED
+        return not carrying and robot.battery * 100.0 < self.low_battery
+
+    def charging_info(self):
+        """Return {robot name: (seconds until charged, start cell or None)}."""
+        # Robots that charge, drive to a charger, or wait for one (or for a retry), as in the env
+        info = {}
+        for robot in self.robots.values():
+            charge_s = max(0.0, self.charge_until - robot.battery * 100.0) / self.charge_per_second
+            if robot.status == CHARGING:
+                info[robot.name] = (charge_s, None)
+                continue
+            if robot.status == GOING and robot.target in self.charger_points:
+                chargers = [robot.target]
+            elif robot.status in (IDLE, PARKING) and self.must_charge(robot):
+                chargers = self.charger_points
+            else:
+                continue
+            cell = self.grid.cell_at(robot.x, robot.y)
+            path = self.grid.path(cell, [self.grid.cell_at(*point) for point in chargers])
+            info[robot.name] = (len(path) * self.grid.time['move_cell_s'] + charge_s,
+                                path[-1] if path else cell)
+        return info
+
     def give_tasks(self):
         """Ask the policy until no decision is left."""
         decision = self.state.next_decision()
@@ -309,7 +352,14 @@ class BrainNode(Node):
             kind, box = decision
             view = {robot.name: (self.grid.cell_at(robot.x, robot.y), list(robot.tasks))
                     for robot in self.robots.values()}
-            name, slot = self.policy.choose(self.state, kind, box, view)
+            charging_info = self.charging_info()
+            if isinstance(self.policy, RLPolicy):
+                batteries = {r.name: r.battery for r in self.robots.values()}
+                name, slot = self.policy.choose(
+                    self.state, kind, box, view, batteries, charging_info)
+            else:
+                name, slot = self.policy.choose(
+                    self.state, kind, box, view, charging_info)
             if kind == 'store':
                 self.state.assign_store(box, slot, name)
                 shelf, level = self.state.slots[slot]
@@ -361,6 +411,18 @@ class BrainNode(Node):
     def drive(self, robot, now):
         """Send the robot to its next place, a waiting point or its parking place."""
         if robot.status in (GOING, WORKING) or now < robot.retry_at:
+            return
+        if robot.status == CHARGING:
+            if robot.battery * 100.0 >= self.charge_until:
+                self.log(f'{robot.name} finished charging ({robot.battery * 100.0:.0f}%)')
+                robot.status = IDLE
+                robot.target = None
+            else:
+                return
+        if robot.status in (IDLE, PARKING) and self.must_charge(robot):
+            pose = self.free_pose(robot, self.places['charger'])
+            if pose is not None:
+                self.go_locked(robot, pose, GOING, 'charger')
             return
         if robot.tasks:
             place = self.next_place(robot.tasks[0])
@@ -460,6 +522,17 @@ class BrainNode(Node):
                 robot.status = IDLE             # a robot at its waiting point stays WAITING
             if not reached:
                 robot.retry_at = self.now_s() + RETRY_WAIT_S
+        elif robot.target in self.charger_points:
+            if reached:
+                robot.status = CHARGING
+                robot.tries = 0
+                self.log(f'{robot.name} charging ({robot.battery * 100.0:.0f}%)')
+            else:
+                robot.status = IDLE
+                robot.target = None
+                robot.tries += 1                # free_pose then takes the other charger
+                robot.retry_at = self.now_s() + RETRY_WAIT_S
+                self.warn(f'{robot.name} failed to reach charger, retrying')
         elif reached:
             self.work(robot)
         else:
@@ -517,6 +590,9 @@ class BrainNode(Node):
         robot.tries += 1
         robot.retry_at = self.now_s() + RETRY_WAIT_S
         self.warn(f'{robot.name} failed (try {robot.tries}): {reason}')
+        if not robot.tasks:
+            robot.target = None
+            return
         box = robot.tasks[0]
         if robot.tries >= MAX_TRIES and box.state == CARRIED and box.slot is not None:
             self.change_shelf(robot, box)
