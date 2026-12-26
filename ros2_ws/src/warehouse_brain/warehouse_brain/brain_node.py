@@ -287,20 +287,30 @@ class BrainNode(Node):
 
         client.call_async(request).add_done_callback(on_answer)
 
+    def must_charge(self, robot):
+        """Return True when the battery is low and the robot carries no box."""
+        carrying = bool(robot.tasks) and robot.tasks[0].state == CARRIED
+        return not carrying and robot.battery * 100.0 < self.low_battery
+
     def charging_info(self):
-        """Return {robot_name: (extra_s, start_cell_or_None)} for charging robots."""
+        """Return {robot name: (seconds until charged, start cell or None)}."""
+        # Robots that charge, drive to a charger, or wait for one (or for a retry), as in the env
         info = {}
         for robot in self.robots.values():
-            pct = robot.battery * 100.0
-            charge_s = max(0.0, self.charge_until - pct) / self.charge_per_second
+            charge_s = max(0.0, self.charge_until - robot.battery * 100.0) / self.charge_per_second
             if robot.status == CHARGING:
                 info[robot.name] = (charge_s, None)
-            elif robot.status == GOING and robot.target in self.charger_points:
-                cell = self.grid.cell_at(robot.x, robot.y)
-                charger_cell = self.grid.cell_at(*robot.target)
-                walk_s = len(self.grid.path(cell, [charger_cell])) * (
-                    self.grid.time['move_cell_s'])
-                info[robot.name] = (walk_s + charge_s, charger_cell)
+                continue
+            if robot.status == GOING and robot.target in self.charger_points:
+                chargers = [robot.target]
+            elif robot.status in (IDLE, PARKING) and self.must_charge(robot):
+                chargers = self.charger_points
+            else:
+                continue
+            cell = self.grid.cell_at(robot.x, robot.y)
+            path = self.grid.path(cell, [self.grid.cell_at(*point) for point in chargers])
+            info[robot.name] = (len(path) * self.grid.time['move_cell_s'] + charge_s,
+                                path[-1] if path else cell)
         return info
 
     def give_tasks(self):
@@ -377,10 +387,7 @@ class BrainNode(Node):
                 robot.target = None
             else:
                 return
-        carrying = bool(robot.tasks) and robot.tasks[0].state == CARRIED
-        if (not carrying
-                and robot.status in (IDLE, PARKING)
-                and robot.battery * 100.0 < self.low_battery):
+        if robot.status in (IDLE, PARKING) and self.must_charge(robot):
             pose = self.free_pose(robot, self.places['charger'])
             if pose is not None:
                 self.go_locked(robot, pose, GOING, 'charger')
@@ -452,10 +459,12 @@ class BrainNode(Node):
         elif robot.target in self.charger_points:
             if reached:
                 robot.status = CHARGING
+                robot.tries = 0
                 self.log(f'{robot.name} charging ({robot.battery * 100.0:.0f}%)')
             else:
                 robot.status = IDLE
                 robot.target = None
+                robot.tries += 1                # free_pose then takes the other charger
                 robot.retry_at = self.now_s() + RETRY_WAIT_S
                 self.warn(f'{robot.name} failed to reach charger, retrying')
         elif reached:

@@ -9,11 +9,13 @@ from warehouse_brain.brain_node import (
     GOING,
     IDLE,
     PARKING,
+    read_yaml,
     Robot,
 )
 from warehouse_brain.rule_policy import RulePolicy
-from warehouse_brain.warehouse_grid import WarehouseGrid
+from warehouse_brain.warehouse_grid import ENV_CONFIG, WarehouseGrid
 from warehouse_brain.warehouse_state import CARRIED
+import yaml
 
 CHARGER_1 = {'x': 7.5, 'y': 1.5, 'yaw': -1.57}
 CHARGER_2 = {'x': 8.5, 'y': 1.5, 'yaw': -1.57}
@@ -54,6 +56,7 @@ def test_failed_drive_to_charger_does_not_crash():
     r.status = GOING
     r.target = (7.5, 1.5)
     r.goal_id = 1
+    r.goal = CHARGER_1
     node.on_goal_end(r, 1, reached=False)
     assert r.status == IDLE
     assert r.target is None
@@ -122,3 +125,44 @@ def test_rule_policy_counts_charging_time():
     }
     chosen, _ = node.policy.choose(node.state, kind, box, view, node.charging_info())
     assert chosen == 'robot3'
+
+
+def test_failed_drive_tries_the_other_charger():
+    """After a failed drive the other charger is next; reaching it resets the tries."""
+    node, r = make_fake_brain()
+    r.battery = 0.15
+    node.drive(r, 10.0)
+    first = r.target
+    r.goal_id, r.goal = 1, CHARGER_1
+    node.on_goal_end(r, 1, reached=False)
+    node.drive(r, r.retry_at)
+    assert r.target in node.charger_points
+    assert r.target != first
+
+    r.x, r.y = r.target
+    r.goal_id, r.goal = 2, CHARGER_2
+    node.on_goal_end(r, 2, reached=True)
+    assert r.status == CHARGING
+    assert r.tries == 0
+
+
+def test_charging_info_counts_a_robot_that_waits_for_a_charger():
+    """Low battery and no free charger: the charging time still counts."""
+    node, r = make_fake_brain()
+    r.battery = 0.15
+    node.locks = {point: 'robot2' for point in node.charger_points}
+    node.drive(r, 10.0)
+    assert r.status == IDLE
+    extra_s, start = node.charging_info()['robot1']
+    assert extra_s > 40.0               # 80 % at 2 % per second, plus the drive
+    assert start in {(7, 1), (8, 1)}
+
+    r.tasks.append(SimpleNamespace(state=CARRIED, slot=None))
+    assert node.charging_info() == {}   # with a box it finishes the task first
+
+
+def test_battery_numbers_match_the_training_env():
+    """The robots charge with the numbers of the env that trained the model."""
+    with open(ENV_CONFIG, encoding='utf-8') as f:
+        trained = yaml.safe_load(f)['robots']['battery']
+    assert read_yaml('warehouse_battery', 'battery.yaml') == trained

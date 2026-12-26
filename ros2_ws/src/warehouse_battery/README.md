@@ -28,8 +28,8 @@ Per D15, Gazebo visual bars are disabled by default to avoid extra models and se
 - brain_node subscribes to /<robot>/battery (defaults to 100% if battery_node is not running).
 - Charges between two tasks (even when tasks are queued), never while carrying a box, matching WarehouseEnvV3._start_next_task.
 - Charging robots can still receive new tasks.
-- A failed drive to a charger retries safely after RETRY_WAIT_S without touching robot.tasks.
-- Both RulePolicy and RLPolicy count remaining charging time (and walk time to the charger when en route) when choosing a robot.
+- A failed drive to a charger is retried after RETRY_WAIT_S, at the other charger if it is free, without touching robot.tasks.
+- Both RulePolicy and RLPolicy count remaining charging time (and the walk to the charger, also while a low robot waits for a free one) when choosing a robot.
 - /warehouse/robots publishes the status charging while a robot charges.
 
 ## Run
