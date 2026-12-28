@@ -93,7 +93,13 @@ def start_nav2(context):
         os.path.join(nav2_dir, 'params', 'nav2_params.yaml'), ns, x, y, yaw, keepout)
     namespace_args = {'namespace': ns, 'use_namespace': 'true' if ns else 'false'}
 
-    actions = [IncludeLaunchDescription(
+    bringup_dir = get_package_share_directory('warehouse_bringup')
+    actions = []
+    if keepout and not ns:
+        actions.append(IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(bringup_dir, 'launch', 'warehouse_keepout.launch.py'))))
+    actions.append(IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(nav2_dir, 'launch', 'bringup_launch.py')),
         launch_arguments={
@@ -101,7 +107,7 @@ def start_nav2(context):
             'map': os.path.join(world_dir, 'maps', 'map.yaml'),
             'params_file': params_file,
             'use_sim_time': 'true',
-        }.items())]
+        }.items()))
 
     if LaunchConfiguration('rviz').perform(context) == 'true':
         view = 'nav2_namespaced_view.rviz' if ns else 'nav2_default_view.rviz'

@@ -1,4 +1,4 @@
-"""Verify keepout_mask.pgm/yaml match map.pgm/yaml and layout keepout cells (task A7)."""
+"""Verify every pixel of keepout_mask.pgm/yaml against the layout (task A7)."""
 
 from pathlib import Path
 import sys
@@ -9,6 +9,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from shared.layout.loader import load_layout
+from generate_keepout_mask import FREE_VAL, KEEPOUT_VAL, PADDING_M, is_keepout_point
 
 
 def read_pgm(path):
@@ -27,7 +28,7 @@ def read_pgm(path):
 
 
 def check(maps_dir):
-    """Assert mask alignment, dimensions, keepout cells, and free cells."""
+    """Assert mask metadata and every pixel match layout keepout cells + padding."""
     with open(maps_dir / 'map.yaml', encoding='utf-8') as f:
         map_cfg = yaml.safe_load(f)
     with open(maps_dir / 'keepout_mask.yaml', encoding='utf-8') as f:
@@ -43,25 +44,31 @@ def check(maps_dir):
     res = float(mask_cfg['resolution'])
     ox, oy = float(mask_cfg['origin'][0]), float(mask_cfg['origin'][1])
     layout = load_layout()
+    keepout_cells = sorted(layout.cells.get('keepout', []))
+    cell_size = float(layout.cell_size)
 
-    def pixel_at_world(wx, wy):
-        col = int((wx - ox) / res)
-        row = kh - 1 - int((wy - oy) / res)
-        assert 0 <= col < kw and 0 <= row < kh, f'world point {(wx, wy)} outside mask'
-        return kpix[row * kw + col]
+    mismatches = 0
+    blocked = 0
+    for row in range(kh):
+        wy = oy + (kh - 1 - row + 0.5) * res
+        for col in range(kw):
+            wx = ox + (col + 0.5) * res
+            expected = (
+                KEEPOUT_VAL
+                if is_keepout_point(wx, wy, keepout_cells, cell_size, PADDING_M)
+                else FREE_VAL
+            )
+            actual = kpix[row * kw + col]
+            if expected == KEEPOUT_VAL:
+                blocked += 1
+            if actual != expected:
+                mismatches += 1
 
-    for cell in layout.cells.get('keepout', []):
-        wx, wy = layout.cell_center_m(*cell)
-        val = pixel_at_world(wx, wy)
-        assert val == 0, f'keepout cell {cell} at {(wx, wy)} is {val}, expected 0'
-
-    for cell in ((7, 3), (7, 6), (7, 1)):
-        wx, wy = layout.cell_center_m(*cell)
-        val = pixel_at_world(wx, wy)
-        assert val == 254, f'free cell {cell} at {(wx, wy)} is {val}, expected 254'
-
-    blocked = sum(1 for p in kpix if p == 0)
-    print(f'keepout mask OK: {kw}x{kh}, {blocked} blocked pixels, all checks passed')
+    assert mismatches == 0, f'{mismatches} pixels do not match expected keepout mask'
+    print(
+        f'keepout mask OK: {kw}x{kh}, {blocked} blocked pixels '
+        f'(padding={PADDING_M} m), 0/{kw * kh} mismatches'
+    )
 
 
 if __name__ == '__main__':
