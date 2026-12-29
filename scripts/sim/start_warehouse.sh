@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checked start of our warehouse: Gazebo + 3 robots -> grasp node -> keepout mask -> Nav2 per robot.
-# Ctrl-C stops everything this script started.
+# Ctrl-C, or closing the terminal, stops everything this script started.
 #
 # Why: warehouse_system.launch.py starts the same things by time only. On WSL Fast DDS can lose
 # a service reply while Nav2 starts ("client will not receive response"). The Nav2 of that robot
@@ -8,7 +8,7 @@
 # until each Nav2 is active and starts it again if it is not.
 # Details: docs/tasks/M2_tb4_sim_fix_notes.md
 #
-# Usage:   scripts/sim/start_warehouse.sh [gui:=false]
+# Usage:   scripts/sim/start_warehouse.sh [gui:=false] [robot_count:=N]
 # Then, in another terminal: ros2 run warehouse_brain brain_node
 # Build ros2_ws first (colcon build).
 
@@ -24,6 +24,7 @@ done
 TIMEOUT_S=60            # a part that is not active after this time is started again
 LOGDIR="${ROS_LOG_DIR:-$HOME/.ros/log}/warehouse/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$LOGDIR" || { echo "ERROR: cannot create log folder $LOGDIR"; exit 1; }
+LAST_PID=               # PID of the newest launch, ready or not
 PIDS=()                 # PIDs (= session ids) of the launches that are ready
 
 say() { echo "[warehouse $(date +%H:%M:%S)] $*"; }
@@ -51,13 +52,13 @@ stop_launches() {       # arguments = PIDs of start_launch; all are stopped at t
 }
 
 stop_all() {
-  trap - INT TERM
+  trap '' INT TERM HUP      # a second Ctrl-C must not leave half of it running
   say "stopping..."
-  stop_launches "${PIDS[@]}" "$LAST_PID"
+  [ -n "$LAST_PID" ] && stop_launches "${PIDS[@]}" "$LAST_PID"
   say "stopped. Logs: $LOGDIR"
   exit "${1:-0}"
 }
-trap stop_all INT TERM
+trap stop_all INT TERM HUP
 
 wait_for() {            # $1 = log file, $2 = regex, $3 = number of lines, $4 = seconds, $5 = PID
   local t=0
@@ -80,7 +81,7 @@ start_checked() {       # $1 = name, $2 = lifecycle managers in it, rest = "ros2
         "$count" "$TIMEOUT_S" "$LAST_PID"; then
       PIDS+=("$LAST_PID"); return
     fi
-    say "$name is not active after $TIMEOUT_S s, starting it again"
+    say "$name did not become active"
     stop_launches "$LAST_PID"
   done
   say "ERROR: $name failed 3 times, see $LOGDIR"; stop_all 1
@@ -104,6 +105,10 @@ for r in yaml.safe_load(open(sys.argv[1], encoding='utf-8'))['robots']:
     print(r['name'], r['x'], r['y'], r['yaw'])
 PY
 )
+for arg in "$@"; do     # the simulation gets robot_count too; 0 = all, as in the launch files
+  n=${arg#robot_count:=}
+  if [ "$n" != "$arg" ] && [ "$n" -gt 0 ]; then ROBOTS=("${ROBOTS[@]:0:$n}"); fi
+done
 
 # 1. Gazebo and the robots. Ready when every spawn program has ended without an error.
 say "Gazebo and ${#ROBOTS[@]} robots..."
