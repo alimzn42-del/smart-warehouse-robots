@@ -50,7 +50,7 @@ Goals go to `/robotN/navigate_to_pose`, with the same message as above.
   - `lifecycle_manager_costmap_filters`
 - `warehouse_nav.launch.py` enables `nav2_costmap_2d::KeepoutFilter` on both global and local costmaps (toggle with `keepout:=true/false`).
 - A second inflation layer (`keepout_inflation`, radius `0.45 m`) runs after the filter in both costmaps. It keeps the robot body (radius `0.22 m`) out of the zone. Do not grow the mask instead: with 0.20 m of padding and no inflation the robot got stuck at the corner of the zone on 1 of 12 trips.
-- Measured in Gazebo with one robot, 10 trips between the door `(15.5, 5.5)`, `shelf_14_1` and `(12.5, 3.5)`: 10 of 10 reached, robot centre never closer than `0.42 m` to the cell.
+- Measured in Gazebo with one robot, 10 trips between the door `(15.5, 5.5)`, `shelf_14_1` and `(12.5, 3.5)`: 10 of 10 reached, robot centre never closer than `0.41 m` to the cell.
 - If the mask server fails to start, Nav2 still activates without enforcing the keepout zone — check the Nav2 log for `ERROR: Failed to bring up all requested nodes` or `Filter mask was not received`.
 - Regenerate and check the mask (compares every pixel against the layout spec):
 ```bash
