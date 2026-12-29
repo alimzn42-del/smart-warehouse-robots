@@ -22,15 +22,19 @@ class RulePolicy:
         walk_s = (len(to_slot) + len(to_door)) * grid.time['move_cell_s']
         return walk_s + 2 * grid.time['shelf_handling_s'][level]
 
-    def choose(self, state, kind, box, robots):
+    def choose(self, state, kind, box, robots, charging_info=None):
         """Return (robot name, slot). The slot is None for a door task."""
         # robots: name -> (cell, boxes of its current and queued tasks, in order)
+        # charging_info: optional name -> (extra_s, start_cell_or_None)
         targets = self.grid.stops(state, box)[0][0]
 
         def arrival_s(name):
             cell, boxes = robots[name]
-            busy_s, end = self.grid.remaining(state, cell, boxes)
-            return busy_s + len(self.grid.path(end, targets)) * self.grid.time['move_cell_s']
+            extra_s, start_cell = (0.0, None) if not charging_info else charging_info.get(
+                name, (0.0, None))
+            busy_s, end = self.grid.remaining(state, start_cell or cell, boxes)
+            walk_s = len(self.grid.path(end, targets)) * self.grid.time['move_cell_s']
+            return extra_s + busy_s + walk_s
 
         robot = min(robots, key=arrival_s)
         slot = self.choose_slot(state, box) if kind == 'store' else None

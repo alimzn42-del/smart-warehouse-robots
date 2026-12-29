@@ -55,9 +55,10 @@ class RLPolicy(RulePolicy):
         return (f'customers come within {time_s:.0f} s in this scenario, '
                 f'within {trained_s:.0f} s in training')
 
-    def choose(self, state, kind, box, robots):
+    def choose(self, state, kind, box, robots, batteries=None, charging_info=None):
         """Return (robot name, slot). The slot is None for a door task."""
-        q = self.net.q_values(self.observation(state, kind, box, robots))
+        obs = self.observation(state, kind, box, robots, batteries, charging_info)
+        q = self.net.q_values(obs)
         if kind == 'store':
             allowed = state.free_slots()
         else:
@@ -67,7 +68,7 @@ class RLPolicy(RulePolicy):
         robot, k = divmod(best, self.per_robot)
         return list(robots)[robot], k if kind == 'store' else None
 
-    def observation(self, state, kind, box, robots):
+    def observation(self, state, kind, box, robots, batteries=None, charging_info=None):
         """Return the picture of the warehouse that the network was trained on."""
         data, ch = self.net.data, self.channel
         layout = self.grid.layout
@@ -76,13 +77,16 @@ class RLPolicy(RulePolicy):
 
         # Robots: position, battery, and the time to reach this box (on the whole channel)
         targets = self.grid.stops(state, box)[0][0]
-        for r, (cell, boxes) in enumerate(robots.values()):
+        for r, (name, (cell, boxes)) in enumerate(robots.items()):
+            level = BATTERY if batteries is None else batteries.get(name, BATTERY)
             obs[ch[f'robot_{r}'], cell[1], cell[0]] = 1.0
-            obs[ch[f'battery_{r}'], cell[1], cell[0]] = BATTERY
-            busy_s, end = self.grid.remaining(state, cell, boxes)
+            obs[ch[f'battery_{r}'], cell[1], cell[0]] = level
+            extra_s, start_cell = (0.0, None) if not charging_info else charging_info.get(
+                name, (0.0, None))
+            busy_s, end = self.grid.remaining(state, start_cell or cell, boxes)
             walk_s = len(self.grid.path(end, targets)) * self.grid.time['move_cell_s']
             obs[ch[f'busy_{r}']] = min(
-                np.log1p((busy_s + walk_s) / 30) / np.log1p(1200 / 30), 1.0)
+                np.log1p((extra_s + busy_s + walk_s) / 30) / np.log1p(1200 / 30), 1.0)
 
         # Shelves: full floors, and shelves with a box of the same order
         actions = data['action_cells']                      # action -> (Q channel, y, x)
