@@ -1,4 +1,8 @@
-"""Generate Nav2 keepout mask PGM/YAML from shared/layout_spec.yaml (task A7)."""
+"""Generate Nav2 keepout mask PGM/YAML from shared/layout_spec.yaml (task A7).
+
+Only the keepout cells are marked. The distance for the robot body comes from the inflation
+layer behind the filter (warehouse_nav.launch.py), which knows the robot radius.
+"""
 
 from pathlib import Path
 import sys
@@ -12,7 +16,6 @@ from shared.layout.loader import load_layout
 
 FREE_VAL = 254      # white: robots may drive here
 KEEPOUT_VAL = 0     # black: lethal keepout zone
-PADDING_M = 0.20    # expand keepout zone by 20 cm on each side so the robot body stays out
 
 
 def read_pgm_size(path):
@@ -28,13 +31,13 @@ def read_pgm_size(path):
         return w, h
 
 
-def is_keepout_point(wx, wy, keepout_cells, cell_size, padding_m=PADDING_M):
-    """Return True if world point (wx, wy) is inside any keepout cell + padding."""
+def is_keepout_point(wx, wy, keepout_cells, cell_size):
+    """Return True if world point (wx, wy) is inside any keepout cell."""
     for cx, cy in keepout_cells:
-        x0 = cx * cell_size - padding_m
-        x1 = (cx + 1) * cell_size + padding_m
-        y0 = cy * cell_size - padding_m
-        y1 = (cy + 1) * cell_size + padding_m
+        x0 = cx * cell_size
+        x1 = (cx + 1) * cell_size
+        y0 = cy * cell_size
+        y1 = (cy + 1) * cell_size
         if x0 <= wx <= x1 and y0 <= wy <= y1:
             return True
     return False
@@ -61,7 +64,7 @@ def generate_mask(maps_dir):
         wy = origin_y + (height - 1 - row + 0.5) * res
         for col in range(width):
             wx = origin_x + (col + 0.5) * res
-            if is_keepout_point(wx, wy, keepout_cells, cell_size, PADDING_M):
+            if is_keepout_point(wx, wy, keepout_cells, cell_size):
                 data[row * width + col] = KEEPOUT_VAL
                 marked += 1
 
@@ -85,7 +88,7 @@ def generate_mask(maps_dir):
 
     print(
         f'wrote {mask_pgm.name} ({width}x{height}), '
-        f'{marked} keepout pixels (padding={PADDING_M} m) for {keepout_cells}'
+        f'{marked} keepout pixels for {keepout_cells}'
     )
     print(f'wrote {mask_yaml.name}')
 

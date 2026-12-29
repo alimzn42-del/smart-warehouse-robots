@@ -9,7 +9,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from shared.layout.loader import load_layout
-from generate_keepout_mask import FREE_VAL, KEEPOUT_VAL, PADDING_M, is_keepout_point
+from generate_keepout_mask import FREE_VAL, KEEPOUT_VAL, is_keepout_point
 
 
 def read_pgm(path):
@@ -28,7 +28,7 @@ def read_pgm(path):
 
 
 def check(maps_dir):
-    """Assert mask metadata and every pixel match layout keepout cells + padding."""
+    """Assert mask metadata and every pixel match the keepout cells of the layout."""
     with open(maps_dir / 'map.yaml', encoding='utf-8') as f:
         map_cfg = yaml.safe_load(f)
     with open(maps_dir / 'keepout_mask.yaml', encoding='utf-8') as f:
@@ -55,7 +55,7 @@ def check(maps_dir):
             wx = ox + (col + 0.5) * res
             expected = (
                 KEEPOUT_VAL
-                if is_keepout_point(wx, wy, keepout_cells, cell_size, PADDING_M)
+                if is_keepout_point(wx, wy, keepout_cells, cell_size)
                 else FREE_VAL
             )
             actual = kpix[row * kw + col]
@@ -66,8 +66,8 @@ def check(maps_dir):
 
     assert mismatches == 0, f'{mismatches} pixels do not match expected keepout mask'
     print(
-        f'keepout mask OK: {kw}x{kh}, {blocked} blocked pixels '
-        f'(padding={PADDING_M} m), 0/{kw * kh} mismatches'
+        f'keepout mask OK: {kw}x{kh}, {blocked} blocked pixels, '
+        f'0/{kw * kh} mismatches'
     )
 
 
