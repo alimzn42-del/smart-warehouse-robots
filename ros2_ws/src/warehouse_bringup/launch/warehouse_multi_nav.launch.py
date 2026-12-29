@@ -3,6 +3,7 @@
 Start warehouse_multi_sim.launch.py first and wait for the Gazebo window, then:
   ros2 launch warehouse_bringup warehouse_multi_nav.launch.py
 Only the first N robots: add robot_count:=N (the same N as in the simulation).
+Disable keepout filter: add keepout:=false.
 RViz for one robot, in its own terminal: warehouse_rviz.launch.py
 """
 
@@ -33,9 +34,14 @@ def load_robots(context):
 
 
 def start_navigation(context):
-    """One delayed warehouse_nav.launch.py per robot."""
+    """One delayed warehouse_nav.launch.py per robot, plus shared keepout servers if enabled."""
     bringup_dir = get_package_share_directory('warehouse_bringup')
+    keepout = LaunchConfiguration('keepout').perform(context).lower() == 'true'
     actions = []
+    if keepout:
+        actions.append(IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(bringup_dir, 'launch', 'warehouse_keepout.launch.py'))))
     for i, robot in enumerate(load_robots(context)):
         nav = IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
@@ -46,6 +52,7 @@ def start_navigation(context):
                 'y_pose': str(robot['y']),
                 'yaw': str(robot['yaw']),
                 'rviz': 'false',
+                'keepout': 'true' if keepout else 'false',
             }.items())
         # GroupAction keeps the arguments of one robot separate from the others
         actions.append(TimerAction(period=i * NAV_GAP_S, actions=[GroupAction([nav])]))
@@ -56,5 +63,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('robot_count', default_value='0',
                               description='Use the first N robots of robots.yaml, 0 = all'),
+        DeclareLaunchArgument('keepout', default_value='true',
+                              description='Enable keepout filter: true or false'),
         OpaqueFunction(function=start_navigation),
     ])
