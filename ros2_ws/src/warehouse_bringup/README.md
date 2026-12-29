@@ -38,6 +38,11 @@ Add `robot_count:=N` to both commands to use only the first N robots of `robots.
 All in one command, with the grasp node, for the central brain (`warehouse_brain/README.md`):
 `ros2 launch warehouse_bringup warehouse_system.launch.py`
 
+On WSL a lost service reply can leave one robot without Nav2; it then stands still for the whole run.
+This script starts the same programs, checks every Nav2 and starts it again if it is not active:
+`scripts/sim/start_warehouse.sh` from the repo root (add `gui:=false` for no window). Start the brain
+when it says `ALL READY`. The battery node is not included (`warehouse_battery/README.md`).
+
 Goals go to `/robotN/navigate_to_pose`, with the same message as above.
 
 ## Keepout zones (A7)
