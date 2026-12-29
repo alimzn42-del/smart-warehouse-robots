@@ -181,14 +181,24 @@ class BrainNode(Node):
         self.get_logger().info(f'policy: {name}')
         if name == 'rule':
             return RulePolicy(self.grid, self.state.slots)
-        model = os.path.join(get_package_share_directory('warehouse_brain'),
-                             'config', 'rl_policy.npz')
+        default = os.path.join(get_package_share_directory('warehouse_brain'),
+                               'config', 'rl_policy.npz')
+        model = self.declare_parameter('model', default).value
         n_robots = len(read_yaml('warehouse_bringup', 'robots.yaml')['robots'])
-        policy = RLPolicy(self.grid, self.state.slots, n_robots, model)
+        try:
+            policy = RLPolicy(self.grid, self.state.slots, n_robots, model)
+        except Exception as error:      # no file, damaged file, other robots or map
+            return self.rules_instead(error)
         difference = policy.outside_training(settings)
         if difference:
             self.get_logger().warning(f'outside the training of the model: {difference}')
         return policy
+
+    def rules_instead(self, error):
+        """Report why the model cannot be used; return the fixed rules (M20)."""
+        self.get_logger().error('the model failed, the rules decide from now on: '
+                                f'{type(error).__name__}: {error}')
+        return RulePolicy(self.grid, self.state.slots)
 
     def make_wait_poses(self, place):
         """Return the waiting poses of a station, facing it."""
@@ -294,7 +304,8 @@ class BrainNode(Node):
         # Wait for the removes too: a box left at the door would block a second run
         if self.state.finished() and not self.box_requests and not self.done:
             self.done = True
-            self.log('ALL ORDERS DELIVERED')
+            used = 'the model' if isinstance(self.policy, RLPolicy) else 'the rules'
+            self.log(f'ALL ORDERS DELIVERED (at the end {used} decided)')
 
     def call_box_service(self, client, request, order_id, box_index):
         """Call spawn_box or remove_box; repeat_box_requests repeats it until it succeeds."""
@@ -352,14 +363,7 @@ class BrainNode(Node):
             kind, box = decision
             view = {robot.name: (self.grid.cell_at(robot.x, robot.y), list(robot.tasks))
                     for robot in self.robots.values()}
-            charging_info = self.charging_info()
-            if isinstance(self.policy, RLPolicy):
-                batteries = {r.name: r.battery for r in self.robots.values()}
-                name, slot = self.policy.choose(
-                    self.state, kind, box, view, batteries, charging_info)
-            else:
-                name, slot = self.policy.choose(
-                    self.state, kind, box, view, charging_info)
+            name, slot = self.choose(kind, box, view)
             if kind == 'store':
                 self.state.assign_store(box, slot, name)
                 shelf, level = self.state.slots[slot]
@@ -370,6 +374,17 @@ class BrainNode(Node):
             self.robots[name].tasks.append(box)
             self.log(f'decision: box {box.order_id}/{box.box_index} -> {name}, {goal}')
             decision = self.state.next_decision()
+
+    def choose(self, kind, box, view):
+        """Return (robot name, slot) from the model or the rules."""
+        charging_info = self.charging_info()
+        if isinstance(self.policy, RLPolicy):
+            batteries = {r.name: r.battery for r in self.robots.values()}
+            try:
+                return self.policy.choose(self.state, kind, box, view, batteries, charging_info)
+            except Exception as error:
+                self.policy = self.rules_instead(error)     # for the rest of the run
+        return self.policy.choose(self.state, kind, box, view, charging_info)
 
     # ---- locks ----
 

@@ -85,7 +85,6 @@ before the door and the pickup. Same scenario, one run each, 2026-12-24:
 | Mohammed | 0.5 rad | 1 | 22 s | 174 s |
 
 ## Known limits
-- No battery yet (A6).
 - A task stays with the robot that got it, as in the grid env. The 305 s of run 1 are mostly one box
   that waited 168 s for its robot.
 - The waiting point at cell (2, 6) is next to the stop points of `shelf_1_8` and `shelf_2_8`.
@@ -109,5 +108,8 @@ ros2 run warehouse_brain brain_node                              # fixed rules (
 - The model is `config/rl_policy.npz`, computed with numpy: ROS needs no torch.
 - To make this file again from a `.pt` model, in the AI environment, from the repo root:
   `python -m ai.scripts.export_policy`. It also checks that numpy and torch decide the same.
-- The battery is always 100% for the model until A6 is ready.
 - If a shelf fails 3 times, the rules choose the new slot, not the model.
+- If the model fails, the rules decide until the end of the run and the brain logs an error (M20).
+  This covers the start (no file, damaged file, other robots or map) and every decision (an
+  exception, or a value that is not a number). The last line of the run says who decided at the end.
+- To try it, give a model file that does not exist: `-p policy:=rl -p model:=/tmp/no_model.npz`

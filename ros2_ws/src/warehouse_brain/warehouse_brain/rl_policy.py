@@ -59,6 +59,8 @@ class RLPolicy(RulePolicy):
         """Return (robot name, slot). The slot is None for a door task."""
         obs = self.observation(state, kind, box, robots, batteries, charging_info)
         q = self.net.q_values(obs)
+        if not np.isfinite(q).all():        # max() below would hide a nan
+            raise ValueError('the model gave a value that is not a number')
         if kind == 'store':
             allowed = state.free_slots()
         else:
