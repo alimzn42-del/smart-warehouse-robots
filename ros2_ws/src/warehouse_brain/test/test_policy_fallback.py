@@ -10,14 +10,14 @@ from warehouse_brain.rl_policy import RLPolicy
 from warehouse_brain.rule_policy import RulePolicy
 
 
-def make_brain(model):
+def make_brain(model, settings=None):
     """Build a brain without ROS that starts with this model file."""
     node, _ = make_fake_brain()
     errors = []
     node.get_logger = lambda: SimpleNamespace(
         info=lambda text: None, warning=lambda text: None, error=errors.append)
     node.declare_parameter = lambda name, default: SimpleNamespace(value=str(model))
-    node.policy = node.make_policy('rl', {})
+    node.policy = node.make_policy('rl', settings or {})
     return node, errors
 
 
@@ -37,6 +37,17 @@ def test_bad_file_at_the_start(tmp_path, content):
     if content is not None:
         path.write_bytes(content)
     node, errors = make_brain(path)
+    assert type(node.policy) is RulePolicy
+    assert len(errors) == 1
+
+
+def test_missing_array_at_the_start(tmp_path):
+    """A file without time_norm_s: it is first read for a scenario of the generator."""
+    with np.load(MODEL) as file:
+        data = {name: file[name] for name in file.files if name != 'time_norm_s'}
+    path = tmp_path / 'model.npz'
+    np.savez(path, **data)
+    node, errors = make_brain(path, {'late_wait_s': [60, 3600], 'pickup_error_s': 0})
     assert type(node.policy) is RulePolicy
     assert len(errors) == 1
 

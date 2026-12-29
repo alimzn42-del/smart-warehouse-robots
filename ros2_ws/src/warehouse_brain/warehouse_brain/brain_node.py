@@ -187,9 +187,9 @@ class BrainNode(Node):
         n_robots = len(read_yaml('warehouse_bringup', 'robots.yaml')['robots'])
         try:
             policy = RLPolicy(self.grid, self.state.slots, n_robots, model)
+            difference = policy.outside_training(settings)      # reads the file too
         except Exception as error:      # no file, damaged file, other robots or map
             return self.rules_instead(error)
-        difference = policy.outside_training(settings)
         if difference:
             self.get_logger().warning(f'outside the training of the model: {difference}')
         return policy
